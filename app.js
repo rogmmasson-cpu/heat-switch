@@ -440,8 +440,12 @@ async function readAny(file, kind, msgEl) {
   return { text: await R.readFile(file, p => msgEl.textContent = `Reading ${file.name}… ${Math.round(p * 100)}%`) };
 }
 let billLines = [];
+const billPicked = () => ['billphotos', 'billcam', 'billfiles'].flatMap(id => [...$(id).files]);
+for (const id of ['billphotos', 'billcam', 'billfiles']) $(id).addEventListener('change', () => {
+  const f = billPicked(); $('billpicked').textContent = f.length ? `Selected: ${f.map(x => x.name).join(', ')}` : '';
+});
 $('billgo').onclick = async () => {
-  const files = [...$('billfiles').files], pasted = $('billtext').value.trim();
+  const files = billPicked(), pasted = $('billtext').value.trim();
   if (!files.length && !pasted) { $('billmsg').textContent = 'Choose a bill file or paste the bill text.'; return; }
   $('billgo').disabled = true; billLines = [];
   try {
@@ -477,7 +481,7 @@ $('billout').addEventListener('click', e => {
   rateMsg(`Using rates read from your bill (customer charges excluded).`); render();
   b.textContent = 'Applied ✓';
 });
-$('tagfile').onchange = async e => {
+$('tagfile').onchange = $('tagcam').onchange = async e => {
   const files = [...e.target.files]; if (!files.length) return;
   const got = { afue: NaN, input: NaN, output: NaN };
   try {
@@ -511,7 +515,7 @@ $('eutil').onchange = $('gutil').onchange = $('hprate').onchange = () => { apply
 $('model').onchange = () => { setModel($('model').value); render(); };
 const modelKeys = ['c5','c17','c47','q5','q17','q47','cm5','cm17','cm47','qm5','qm17','qm47'];
 for (const el of document.querySelectorAll('input')) {
-  if (['zip','eiakey','newname','emp','wxfile','imp','gainpct','billfiles','hpmodel','tagfile','tagafue','tagin','tagout','akey'].includes(el.id) || el.closest('#cal') || el.type === 'checkbox' && el.id !== 'hprate') continue;
+  if (['zip','eiakey','newname','emp','wxfile','imp','gainpct','billfiles','billphotos','billcam','tagcam','hpmodel','tagfile','tagafue','tagin','tagout','akey'].includes(el.id) || el.closest('#cal') || el.type === 'checkbox' && el.id !== 'hprate') continue;
   el.addEventListener('input', () => {
     if (el.id === 'eprice' || el.id === 'gprice') rateMsg('Using your typed rate.');
     if (modelKeys.includes(el.id) && !S.models.some(m => m.id === $('model').value)) { $('model').value = 'custom'; showSrc(null); }

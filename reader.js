@@ -35,7 +35,15 @@ window.HSReader = (() => {
   }
   async function readFile(file, onProgress) {
     if (/pdf$/i.test(file.type) || /\.pdf$/i.test(file.name)) return pdfText(file, onProgress);
-    if (/^image\//.test(file.type) || /\.(png|jpe?g|webp|heic)$/i.test(file.name)) return ocr(file, onProgress);
+    if (/^image\//.test(file.type) || /\.(png|jpe?g|webp|heic|heif)$/i.test(file.name)) {
+      let src = file;
+      try { // decode with the browser (handles iPhone HEIC) and cap size so OCR stays fast
+        const bmp = await createImageBitmap(file), k = Math.min(1, 2600 / Math.max(bmp.width, bmp.height));
+        const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+        c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); src = c;
+      } catch (e) {}
+      return ocr(src, onProgress);
+    }
     return file.text();
   }
 
