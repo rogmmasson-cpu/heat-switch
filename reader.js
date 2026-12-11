@@ -9,8 +9,8 @@ if (typeof ReadableStream !== 'undefined' && !ReadableStream.prototype[Symbol.as
 }
 window.HSReader = (() => {
   const TESS = 'https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js';
-  const PDFJS = new URL('vendor/pdfjs/pdf.min.mjs', document.baseURI).href; // PDF.js 6.4.299 legacy build, served from this site
-  const PDFW = new URL('vendor/pdfjs/pdf.worker.min.mjs', document.baseURI).href;
+  const PDFJS = new URL('vendor/pdfjs/pdf.min.mjs?v=4', document.baseURI).href; // PDF.js 6.4.299 legacy build, served from this site
+  const PDFW = new URL('vendor/pdfjs/pdf.worker.min.mjs?v=4', document.baseURI).href;
   let tessP = null, pdfP = null, progressCb = null;
   const loadScript = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('Could not load ' + src)); document.head.appendChild(s); });
 
