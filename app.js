@@ -6,7 +6,7 @@ const LS = {
   get(k, d) { try { const v = localStorage.getItem('hs2_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('hs2_' + k, JSON.stringify(v)); } catch (e) {} }
 };
-const FIELDS = ['zip','tman','eutil','gutil','hprate','eprice','gprice','model','c5','c17','c47','q5','q17','q47','cm5','cm17','cm47','qm5','qm17','qm47','derate','defrost','eff','dload','dtemp','tbal','tin','fitcut','tday','tnight','nfrom','nto','hstyle','hsqft','hwall','hera','hfound','huwall','huattic','huwin','huair','hwin','hgain'];
+const FIELDS = ['zip','tman','eutil','gutil','hprate','eprice','gprice','model','c5','c17','c47','q5','q17','q47','cm5','cm17','cm47','qm5','qm17','qm47','derate','defrost','eff','dload','dtemp','tbal','tin','fitcut','tday','tnight','nfrom','nto','hstyle','hsqft','hwall','hwint','hera','hfound','huwall','huattic','huair','hwin','hgain'];
 const TP = [5, 17, 47];
 let S = { calendar: [], models: [], lat: null, lon: null, place: '', state: '' };
 let wx = null, emp = null, fitR = null;
@@ -20,6 +20,7 @@ function snapshot() {
 function persist() { LS.set('profile', snapshot()); }
 function load(p) {
   const base = D.defaults, inp = Object.assign({}, base, (p && p.inputs) || {});
+  if (inp.huwin && (!p.inputs.hwint || p.inputs.hwint === 'era')) inp.hwint = 'repl';
   S.calendar = (p && p.calendar) || base.calendar.slice();
   S.models = (p && p.models) || [];
   S.lat = p && p.lat; S.lon = p && p.lon; S.place = (p && p.place) || ''; S.state = (p && p.state) || '';
@@ -39,6 +40,7 @@ const allModels = () => [...S.models, ...D.models];
 function fillSelects() {
   $('eutil').innerHTML = D.elec.map(u => `<option value="${u.id}">${esc(u.n)}</option>`).join('');
   $('gutil').innerHTML = D.gas.map(u => `<option value="${u.id}">${esc(u.n)}</option>`).join('');
+  $('hwint').innerHTML = Object.entries(D.windows).map(([k, w]) => `<option value="${k}">${esc(w.n)}${w.u != null ? ` (U ${w.u})` : ''}</option>`).join('');
   $('hwall').innerHTML = Object.entries(D.walls).map(([k, w]) => `<option value="${k}">${esc(w.n)}${w.u != null ? ` (U ${w.u})` : ''}</option>`).join('');
   $('model').innerHTML = (S.models.length ? `<optgroup label="My saved models">${S.models.map(m => `<option value="${esc(m.id)}">${esc(m.n)}</option>`).join('')}</optgroup>` : '') +
     `<optgroup label="Library">${D.models.map(m => `<option value="${m.id}">${esc(m.n)}</option>`).join('')}</optgroup>` +
@@ -545,7 +547,7 @@ function estimate() {
   const F = A / st.s, W = Math.sqrt(F / 1.6), L = 1.6 * W, P = 2 * (L + W) * st.per;
   const winA = A * (isFinite(num('hwin')) ? num('hwin') : 15) / 100, doorA = 40, wallA = Math.max(0, P * st.h - winA - doorA), ceilA = F * st.roof;
   const wt = D.walls[$('hwall').value] || D.walls.era, wBase = wt.u != null ? wt.u : era.wall;
-  const Uw = $('huwall').checked ? Math.min(wBase, up.wall) : wBase, Uc = $('huattic').checked ? Math.min(era.ceil, up.ceil) : era.ceil, Uwin = $('huwin').checked ? Math.min(era.win, up.win) : era.win;
+  const Uw = $('huwall').checked ? Math.min(wBase, up.wall) : wBase, Uc = $('huattic').checked ? Math.min(era.ceil, up.ceil) : era.ceil, wnt = D.windows[$('hwint').value] || D.windows.era, Uwin = wnt.u != null ? wnt.u : era.win;
   const ach50 = era.ach50 * ($('huair').checked ? up.air : 1), vol = A * 8.5 + (fd.vol ? F * fd.vol : 0), achN = ach50 / st.N;
   const parts = [
     ['Walls', wallA, Uw, false, ($('huwall').checked && Uw < wBase ? 'Insulated (dense-pack), was ' : '') + (wt.u != null ? wt.n : `Typical ${era.n}`)], ['Windows', winA, Uwin], ['Doors', doorA, 0.4], [st.roof > 1.1 ? 'Roof, sloped ceilings, knee walls' : 'Ceiling / roof', ceilA, Uc],
@@ -564,7 +566,7 @@ function estimate() {
   $('estnote').textContent = `Footprint about ${Math.round(L)} × ${Math.round(W)} ft, ${Math.round(P)} ft of perimeter. U-values include framing; lower is better. Typical audited homes run about 12–19 Btu/h per ft² at 0°F; new code-built homes 10–12 at +8°F. Estimates like this usually come out 10–30% above measured heat loss, mostly from air leakage, which varies widely house to house; a blower-door test (free with a Mass Save assessment) pins it down.${fitTxt}`;
   $('estapply').hidden = false;
 }
-for (const id of ['hstyle', 'hsqft', 'hwall', 'hera', 'hfound', 'huwall', 'huattic', 'huwin', 'huair', 'hwin', 'hgain', 'tin', 'dtemp']) $(id).addEventListener(['hstyle', 'hwall', 'hera', 'hfound'].includes(id) || $(id).type === 'checkbox' ? 'change' : 'input', () => { persist(); estimate(); });
+for (const id of ['hstyle', 'hsqft', 'hwall', 'hwint', 'hera', 'hfound', 'huwall', 'huattic', 'huair', 'hwin', 'hgain', 'tin', 'dtemp']) $(id).addEventListener(['hstyle', 'hwall', 'hwint', 'hera', 'hfound'].includes(id) || $(id).type === 'checkbox' ? 'change' : 'input', () => { persist(); estimate(); });
 $('estapply').onclick = () => {
   if (!estR) return;
   $('dload').value = Math.round(estR.dl / 100) * 100; $('dtemp').value = estR.dt; $('tbal').value = Math.round(estR.bal);

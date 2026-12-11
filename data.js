@@ -57,6 +57,17 @@ window.HS_DATA = {
     '2012':  { n: '2012 or later', wall: 0.06, ceil: 0.026, win: 0.30, ach50: 3 } // IECC 2012+ in MA: R-20 walls, R-49 attic, U-0.30 windows, 3 ACH50 tested
   },
   upgrades: { wall: 0.083, ceil: 0.026, win: 0.30, air: 0.75 },
+  // Windows: whole-window U-values (glass + frame), Btu/h·ft²·°F, NFRC basis.
+  windows: {
+    era:     { n: 'Typical for the era', u: null },
+    single:  { n: 'Original single-pane, no storm windows', u: 1.0 },
+    storm:   { n: 'Original single-pane with storm windows', u: 0.5 },
+    dblal:   { n: 'Older double-pane, aluminum frame', u: 0.65 },
+    dbl:     { n: 'Older double-pane, wood or vinyl (clear glass)', u: 0.5 },
+    repl:    { n: 'Replacement double-pane low-E (2000s–2010s)', u: 0.3 },
+    estar:   { n: 'New ENERGY STAR, northern zone', u: 0.22 },
+    triple:  { n: 'New triple-pane', u: 0.17 }
+  },
   // Wall assemblies: whole-wall U-values (framing, sheathing, drywall and air films included), Btu/h·ft²·°F.
   walls: {
     era:      { n: 'Typical for the era', u: null },
@@ -83,7 +94,7 @@ window.HS_DATA = {
   defaults: {
     zip:'', tman:'', eutil:'ma-es-e', gutil:'nstar', hprate:true, eprice:'', gprice:'',
     model:'fuj-24', c5:'', c17:'', c47:'', q5:'', q17:'', q47:'', cm5:'', cm17:'', cm47:'', qm5:'', qm17:'', qm47:'',
-    derate:0, defrost:8, eff:85, dload:'', dtemp:9, tbal:62, tin:68, fitcut:50, tday:'', tnight:'', nfrom:22, nto:6, hstyle:'cape', hsqft:'', hwall:'era', hera:'1940', hfound:'bsmt', huwall:false, huattic:false, huwin:false, huair:false, hwin:15, hgain:1500,
+    derate:0, defrost:8, eff:85, dload:'', dtemp:9, tbal:62, tin:68, fitcut:50, tday:'', tnight:'', nfrom:22, nto:6, hstyle:'cape', hsqft:'', hwall:'era', hwint:'era', hera:'1940', hfound:'bsmt', huwall:false, huattic:false, huwin:false, huair:false, hwin:15, hgain:1500,
     calendar:[], models:[]
   }
 };
