@@ -202,7 +202,7 @@ async function eia() {
 }
 
 /* ---------- main render ---------- */
-const f2 = x => isFinite(x) ? x.toFixed(2) : '—', usd = x => isFinite(x) ? '$' + x.toFixed(2) : '—';
+const f2 = x => isFinite(x) ? x.toFixed(2) : '—', usd = x => isFinite(x) ? (x < 0 ? '-' : '') + '$' + Math.abs(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—';
 function hours() {
   if (!wx || !wx.hourly) return [];
   const t = wx.hourly.time, v = wx.hourly.temperature_2m, rh = wx.hourly.relative_humidity_2m || [];
@@ -654,15 +654,32 @@ async function makeReport() {
     doc.setFontSize(8.5);
     dec.forEach(dtext => {
       const lines = doc.splitTextToSize(pdfTxt(dtext), CW - 14);
-      if (y + lines.length * 11 > 760) return;
+      if (y + lines.length * 11 > 662) return;
       fill('hp'); doc.circle(M + 3, y + 7.5, 1.8, 'F');
       doc.setFont('helvetica', 'normal'); col('ink'); doc.text(lines, M + 11, y + 10);
       y += lines.length * 11 + 3;
     });
-    // footer: assumptions
-    const foot = `Rates: $${R0.E.toFixed(4)}/kWh, $${R0.G.toFixed(3)}/therm (per-unit, customer charges excluded; calendar changes applied by day). Boiler ${(I.eff * 100).toFixed(1)}% efficient. Heat pump: ${(allModels().find(m => m.id === $('model').value) || { n: 'custom' }).n}, COP ${I.c.map(x => isFinite(x) ? x : '-').join('/')} at 5/17/47°F${I.der ? `, ${num('derate')}% derate` : ''}${I.dfr ? `, up to ${num('defrost')}% defrost penalty` : ''}. House: ${hasL ? `${Math.round(I.load).toLocaleString()} Btu/h at ${I.dt}°F, no heat above ${I.tb}°F, model indoor ${I.tin}°F` : 'no heat load set'}. Weather: Open-Meteo hourly forecast. Estimates, not a bill.`;
-    stroke('line'); doc.setLineWidth(0.5); doc.line(M, 756, PW - M, 756);
-    doc.setFontSize(6.8); col('mut'); doc.text(doc.splitTextToSize(pdfTxt(foot), CW), M, 765);
+    // key inputs box
+    const kb = 670, kh = 78, cw4 = (CW - 24) / 4, mdl = allModels().find(m => m.id === $('model').value);
+    stroke('line'); doc.setLineWidth(0.8); doc.roundedRect(M, kb, CW, kh, 5, 5, 'S');
+    const eU = D.elec.find(u => u.id === $('eutil').value), gU = D.gas.find(u => u.id === $('gutil').value);
+    const capTxt = I.q.some(v => isFinite(v)) ? `Max output ${[0, 1, 2].map(i => isFinite(I.q[i]) ? `${(I.q[i] / 1000).toFixed(1)}k` : '-').join(' / ')} Btu/h` : '';
+    const minTxt = I.cm.some(v => isFinite(v)) ? `Min-output COP ${I.cm.map(v => isFinite(v) ? v : '-').join(' / ')}` : '';
+    const upcoming = [...S.calendar].filter(r => r.d && r.d >= today && (r.e != null || r.g != null)).sort((p, q) => p.d < q.d ? -1 : 1)[0];
+    const boxes = [
+      ['Heat pump', [mdl ? mdl.n.split(' (')[0] : 'Custom model', ...[0, 1, 2].map(i => `${TP[i]}°F: COP ${f2(I.c[i])}${isFinite(I.q[i]) ? `, max ${Math.round(I.q[i]).toLocaleString()} Btu/h` : ''}`), minTxt, `Now: COP ${f2(cN)} at ${Math.round(Tn)}°F${I.der ? `, ${num('derate')}% derate` : ''}`].filter(Boolean)],
+      ['Gas boiler', [`Efficiency ${(I.eff * 100).toFixed(1)}%`, isFinite(num('tagin')) && isFinite(num('tagout')) ? `Input ${num('tagin').toLocaleString()} / output ${num('tagout').toLocaleString()} Btu/h` : '', `Gas heat costs $${(R0.G / I.eff * 10).toFixed(2)}/MMBtu`].filter(Boolean)],
+      ['Energy rates', [`Electric $${R0.E.toFixed(5)}/kWh${eU && eU.id !== 'other' ? ` (${eU.n})` : ''}`, `Gas $${R0.G.toFixed(4)}/therm${gU && gU.id !== 'other' ? ` (${gU.n})` : ''}`, 'Per-unit, customer charges excluded', upcoming ? `Change on ${upcoming.d}: ${upcoming.e != null ? '$' + upcoming.e + '/kWh ' : ''}${upcoming.g != null ? '$' + upcoming.g + '/therm' : ''}` : `Break-even COP ${f2(bk)}`]],
+      ['House model', hasL ? [`${Math.round(I.load).toLocaleString()} Btu/h at ${I.dt}°F`, `Heat loss ${Math.round(I.load / (I.tb - I.dt))} Btu/h per °F`, `No heat needed above ${I.tb}°F`, `Indoor ${isFinite(I.tin) ? I.tin : '-'}°F`] : ['No heat load set']]
+    ];
+    boxes.forEach((bx, i) => {
+      const x = M + 10 + i * (cw4 + 8);
+      T(bx[0], x, kb + 14, { s: 8.5, b: true, c: i === 0 ? 'hp' : i === 1 ? 'gas' : 'ink' });
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(7.4); col('ink');
+      let yy = kb + 26; for (const line of bx[1]) { const L2 = doc.splitTextToSize(pdfTxt(line), cw4 - 6); if (yy + L2.length * 9 > kb + kh - 4) break; doc.text(L2, x, yy); yy += L2.length * 9; }
+    });
+    const foot = 'Weather: Open-Meteo hourly forecast. Costs are estimates from the house model and the inputs above, not a bill; water heating and customer charges are not included.';
+    doc.setFontSize(6.8); col('mut'); doc.text(doc.splitTextToSize(pdfTxt(foot), CW), M, kb + kh + 12);
     const name = `Heating plan ${today}.pdf`;
     try { doc.save(name); } catch (e) { window.open(doc.output('bloburl'), '_blank'); }
     btn.textContent = 'PDF saved ✓';
@@ -670,6 +687,108 @@ async function makeReport() {
   setTimeout(() => { btn.disabled = false; btn.textContent = 'Download one-page PDF'; }, 2500);
 }
 $('pdfgo').onclick = makeReport;
+
+/* ---------- backtest past winters ---------- */
+const btCache = {};
+function seasons() {
+  const now = new Date(), y = now.getFullYear(), m = now.getMonth() + 1, out = [];
+  const lastFull = m >= 5 ? y : y - 1; // most recent season that ended Apr 30
+  for (let k = 0; k < 5; k++) { const e = lastFull - k; out.push({ id: `w${e}`, n: `Winter ${e - 1}–${String(e).slice(2)} (Oct 1 – Apr 30)`, a: `${e - 1}-10-01`, b: `${e}-04-30` }); }
+  const end = new Date(now); end.setDate(end.getDate() - 6); const st = new Date(end); st.setFullYear(st.getFullYear() - 1); st.setDate(st.getDate() + 1);
+  out.push({ id: 'last12', n: 'Last 12 months', a: ymd(st), b: ymd(end) });
+  out.push({ id: 'custom', n: 'Custom dates…' });
+  return out;
+}
+async function pastHours(a, b) {
+  const key = `${S.lat},${S.lon},${a},${b}`; if (btCache[key]) return btCache[key];
+  if (S.lat == null) throw new Error('Look up your ZIP code on the Today tab first.');
+  const q = `latitude=${S.lat}&longitude=${S.lon}&start_date=${a}&end_date=${b}&hourly=temperature_2m,relative_humidity_2m&temperature_unit=fahrenheit&timezone=auto`;
+  for (const host of ['https://archive-api.open-meteo.com/v1/archive', 'https://historical-forecast-api.open-meteo.com/v1/forecast']) {
+    try {
+      const r = await fetch(`${host}?${q}`); if (!r.ok) continue; const j = await r.json();
+      const H = j.hourly.time.map((t, i) => ({ t, T: j.hourly.temperature_2m[i], RH: (j.hourly.relative_humidity_2m || [])[i] })).filter(h => h.T != null);
+      if (H.length) return (btCache[key] = H);
+    } catch (e) {}
+  }
+  throw new Error('Could not download past weather for those dates.');
+}
+function replay(H, I) { // today's rates for every hour
+  const R = { E: I.E, G: I.G }, months = {}, o = { allGas: 0, allHP: 0, smart: 0, heat: 0, thermsGas: 0, kwhHP: 0, thermsBack: 0, smKwh: 0, smTherms: 0, gasHrs: 0, shortHrs: 0, heatHrs: 0, lo: 99, peak: 0, n: H.length };
+  for (const h of H) {
+    const L = loadAt(h.T, I), c = cop(h.T, I, L, h.RH), gas = R.G / I.eff * 10, hp = R.E * 293.07 / c, Q = capMax(h.T, I);
+    const k = { R, L, c, gas, hp, useHP: hp <= gas, short: L != null && Q != null && Q < L };
+    const x = hourCost(k, h, I), mk = h.t.slice(0, 7), M = months[mk] || (months[mk] = { allGas: 0, allHP: 0, smart: 0, heat: 0, tsum: 0, n: 0, gasHrs: 0 });
+    M.tsum += h.T; M.n++; o.lo = Math.min(o.lo, h.T);
+    if (!x) continue;
+    for (const key of ['allGas', 'allHP', 'smart', 'heat', 'thermsGas', 'kwhHP', 'thermsBack', 'smKwh', 'smTherms']) o[key] += x[key];
+    M.allGas += x.allGas; M.allHP += x.allHP; M.smart += x.smart; M.heat += x.heat;
+    if (x.heat > 0) { o.heatHrs++; if (!k.useHP) { o.gasHrs++; M.gasHrs++; } if (k.short) o.shortHrs++; o.peak = Math.max(o.peak, x.heat); }
+  }
+  return { o, months };
+}
+function btInputs(I) {
+  const m = allModels().find(x => x.id === $('model').value);
+  $('btin').innerHTML = [['Heat pump', m ? m.n.split(' (')[0] : 'Custom'], ['COP 5/17/47°F', I.c.map(x => isFinite(x) ? x : '–').join(' / ')], ['Boiler efficiency', (I.eff * 100).toFixed(1) + '%'],
+    ['Electric', `$${I.E}/kWh`], ['Gas', `$${I.G}/therm`], ['Heat load', I.load > 0 ? `${Math.round(I.load).toLocaleString()} Btu/h at ${I.dt}°F` : 'not set'], ['No heat above', `${I.tb}°F`]]
+    .map(r => `<span>${esc(r[0])}</span><b>${esc(r[1])}</b>`).join('');
+}
+async function runBacktest() {
+  const I = inputs(); btInputs(I);
+  if (!(I.load > 0)) { $('btmsg').textContent = 'Set a heat load first (Today tab: "Boiler and house", or fit it from Emporia data).'; return; }
+  const sel = seasons().find(x => x.id === $('btseason').value) || seasons()[0];
+  const a = sel.id === 'custom' ? $('btfrom').value : sel.a, b = sel.id === 'custom' ? $('btto').value : sel.b;
+  if (!a || !b || a > b) { $('btmsg').textContent = 'Pick a start and end date.'; return; }
+  $('btgo').disabled = true; $('btmsg').textContent = 'Downloading hourly temperatures…'; $('btcmpout').innerHTML = '';
+  try {
+    const H = await pastHours(a, b), { o, months } = replay(H, I);
+    const best = Math.min(o.allGas, o.allHP), worse = Math.max(o.allGas, o.allHP);
+    $('btsum').innerHTML = [['g', usd(o.allGas), 'Gas boiler only', `${Math.round(o.thermsGas).toLocaleString()} therms`],
+      ['h', usd(o.allHP), 'Heat pump only', `${Math.round(o.kwhHP).toLocaleString()} kWh${o.thermsBack >= 1.5 ? ` + ${Math.round(o.thermsBack)} therms backup` : ''}`],
+      ['', usd(o.smart), 'Switching hour by hour', `${Math.round(o.smKwh).toLocaleString()} kWh + ${Math.round(o.smTherms)} therms`],
+      ['', usd(worse - o.smart), `Saved vs. ${o.allHP <= o.allGas ? 'gas' : 'heat pump'} only`, `${((worse - o.smart) / worse * 100).toFixed(0)}%; ${usd(best - o.smart)} vs. the cheaper fuel alone`]]
+      .map(x => `<div class="${x[0]}"><small class="mut">${esc(x[2])}</small><b>${esc(x[1])}</b><small class="mut">${esc(x[3])}</small></div>`).join('');
+    $('btstats').innerHTML = [[`${(o.heat / 1e6).toFixed(1)} MMBtu`, 'heat needed'], [`${o.gasHrs.toLocaleString()} h`, `on gas (of ${o.heatHrs.toLocaleString()} heating hours)`],
+      [`${Math.round(o.lo)}°F`, 'coldest hour'], [`${Math.round(o.peak).toLocaleString()} Btu/h`, 'peak load'], [`${o.shortHrs} h`, 'heat pump short of load']]
+      .map(x => `<div><b>${esc(x[0])}</b><span class="mut">${esc(x[1])}</span></div>`).join('');
+    const mx = Math.max(...Object.values(months).map(m => Math.max(m.allGas, m.allHP)), 0.01);
+    $('btbars').innerHTML = Object.entries(months).map(([k, m]) => {
+      const d = new Date(k + '-15T12:00');
+      return `<div class="mbar"><div class="t"><b>${d.toLocaleDateString(undefined, { month: 'short' })}</b> ${d.getFullYear()}<br>avg ${Math.round(m.tsum / m.n)}°F</div>
+        <div class="bl"><span class="bar" style="width:${(m.allGas / mx * 60).toFixed(1)}%;background:var(--gas)"></span>${usd(m.allGas)} gas</div>
+        <div class="bl"><span class="bar" style="width:${(m.allHP / mx * 60).toFixed(1)}%;background:var(--hp)"></span>${usd(m.allHP)} heat pump</div>
+        <div class="bl" style="color:var(--mut)">${usd(m.smart)} switching · ${m.gasHrs} h on gas</div></div>`;
+    }).join('');
+    $('btmsg').textContent = `${a} to ${b}: ${H.length.toLocaleString()} hours of weather.`;
+    $('btnote').textContent = `Every hour is priced at today's rates ($${I.E}/kWh, $${I.G}/therm), not what you actually paid then, so this isolates what weather does to the cost of each system. Customer charges and water heating are not included. Hours colder than your Emporia data covered rely on extending the heat-loss line.`;
+  } catch (e) { $('btmsg').textContent = e.message; }
+  $('btgo').disabled = false;
+}
+async function compareWinters() {
+  const I = inputs(); btInputs(I);
+  if (!(I.load > 0)) { $('btmsg').textContent = 'Set a heat load first.'; return; }
+  $('btcmp').disabled = true; const rows = [];
+  try {
+    for (const w of seasons().filter(x => /^w/.test(x.id)).slice(0, 3)) {
+      $('btmsg').textContent = `Downloading ${w.n}…`;
+      const H = await pastHours(w.a, w.b), { o } = replay(H, I);
+      rows.push(`<tr><td>${esc(w.n.replace(/ \(.*/, ''))}</td><td>${Math.round(o.lo)}°F</td><td>${(o.heat / 1e6).toFixed(1)}</td><td>${usd(o.allGas)}</td><td>${usd(o.allHP)}</td><td><b>${usd(o.smart)}</b></td><td>${o.gasHrs.toLocaleString()} h</td></tr>`);
+    }
+    $('btcmpout').innerHTML = `<h3 style="font-size:18px;margin-bottom:6px">Last 3 winters at today's rates</h3><div class="scroll"><table class="stack"><thead><tr><th>Winter</th><th>Coldest</th><th>Heat (MMBtu)</th><th>Gas only</th><th>Heat pump only</th><th>Switching</th><th>Hours on gas</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+    $('btmsg').textContent = 'Compared Oct 1 – Apr 30 of each winter.';
+  } catch (e) { $('btmsg').textContent = e.message; }
+  $('btcmp').disabled = false;
+}
+$('btseason').innerHTML = seasons().map(x => `<option value="${x.id}">${esc(x.n)}</option>`).join('');
+$('btseason').onchange = () => { $('btcustom').hidden = $('btseason').value !== 'custom'; };
+$('btgo').onclick = runBacktest; $('btcmp').onclick = compareWinters;
+function route() {
+  const v = location.hash === '#backtest' ? 'backtest' : 'today';
+  document.body.dataset.view = v;
+  $('tab-today').toggleAttribute('aria-current', v === 'today'); $('tab-bt').toggleAttribute('aria-current', v === 'backtest');
+  if (v === 'today') { $('tab-today').setAttribute('aria-current', 'page'); } else { $('tab-bt').setAttribute('aria-current', 'page'); }
+  if (v === 'backtest') btInputs(inputs()); else render();
+}
+addEventListener('hashchange', route);
 
 /* ---------- readers: bills, boiler tag, COP helper ---------- */
 const R = window.HSReader;
@@ -784,5 +903,6 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.se
 $('eiakey').value = LS.get('eia', '');
 load(LS.get('profile', null));
 render();
+route();
 if ($('zip').value) lookup();
 }

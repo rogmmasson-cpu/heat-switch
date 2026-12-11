@@ -22,7 +22,7 @@
    LAYOUT: verdict + chart first, inputs in cards, house-data fit, daily table, method last. */
 :root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1316);--ink:light-dark(#14202b,#e8eef2);--mut:light-dark(#5b6873,#97a6b0);--line:light-dark(#dfe5ea,#26323a);--card:light-dark(#f4f7f9,#151d22);--hp:light-dark(#0a7c76,#3cc4ba);--hpb:light-dark(#d6f1ee,#0f3633);--gas:light-dark(#d9480f,#ff8a4c);--gasb:light-dark(#fde3d4,#40210f);--warn:light-dark(#9a6700,#e3b341)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 h1,h2,h3{font-family:Archivo,Inter,sans-serif;line-height:1.08;margin:0;text-wrap:balance}
 .band{padding:clamp(22px,4vw,48px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
@@ -56,7 +56,14 @@ input,select,button{font:inherit;font-size:16px;color:var(--ink)}
 .note{font-size:14px;color:var(--warn);margin-top:8px}
 #tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;padding:6px 8px;border-radius:6px;display:none;white-space:nowrap;z-index:2}
 </style>
-<section class="band"><div class="wrap">
+<style>
+.tabs{display:flex;gap:4px;padding:10px max(5vw,16px) 0;max-width:calc(1240px + 10vw);margin:0 auto;border-bottom:1px solid var(--line)}
+.tabs a{padding:10px 14px;min-height:44px;display:flex;align-items:center;border-radius:8px 8px 0 0;text-decoration:none;color:var(--mut);font-weight:600;font-size:15px;border:1px solid transparent;border-bottom:0;margin-bottom:-1px}
+.tabs a[aria-current=page]{color:var(--ink);background:var(--bg);border-color:var(--line)}
+body[data-view=backtest] .v-main{display:none}body:not([data-view=backtest]) .v-bt{display:none}
+</style>
+<nav class="tabs"><a href="#today" id="tab-today" aria-current="page">Today and this week</a><a href="#backtest" id="tab-bt">Backtest past winters</a></nav>
+<section class="band v-main"><div class="wrap">
   <div class="top"><h1>Gas or heat pump?</h1><div class="where" id="where">Enter a ZIP code below</div></div>
   <div class="verdict">
     <div class="call" id="call">
@@ -86,7 +93,7 @@ input,select,button{font:inherit;font-size:16px;color:var(--ink)}
 .bl{display:flex;align-items:center;gap:8px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .wknote{font-size:14px;color:var(--mut);max-width:80ch}
 </style>
-<section class="band" style="padding-top:0"><div class="wrap">
+<section class="band v-main" style="padding-top:0"><div class="wrap">
   <div style="display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;justify-content:space-between">
     <h2 style="font-size:26px" id="wkh">This week's heating cost</h2>
     <div><button id="pdfgo" type="button">Download one-page PDF</button> <span class="hint" id="pdfmsg"></span></div>
@@ -134,7 +141,7 @@ details[open]>summary{margin-bottom:8px}
 .bt tr.off td{color:var(--mut);text-decoration:line-through}.bt tr.off td:first-child,.bt tr.off td:last-child{text-decoration:none}
 .btot{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:8px 0 14px;font-weight:600}
 </style>
-<section class="band" style="padding-top:0"><div class="wrap grid">
+<section class="band v-main" style="padding-top:0"><div class="wrap grid">
   <div class="card">
     <h2>Location and weather</h2>
     <div class="inline"><label>ZIP code<input id="zip" inputmode="numeric" maxlength="5" autocomplete="postal-code"></label><button id="go">Look up</button></div>
@@ -277,7 +284,7 @@ details[open]>summary{margin-bottom:8px}
 .res div{border:1px solid var(--line);border-radius:12px;padding:10px 12px}.res b{display:block;font:700 22px/1.1 Archivo,sans-serif}
 #fitfig{min-height:280px}
 </style>
-<section class="band" style="padding-top:0"><div class="wrap">
+<section class="band v-main" style="padding-top:0"><div class="wrap">
   <div class="card" style="background:transparent;border:1px solid var(--line)">
     <h2>Fit your house from Emporia data</h2>
     <div class="fit">
@@ -316,10 +323,41 @@ th:first-child,td:first-child{text-align:left}th{font-size:13px;color:var(--mut)
 .sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px;margin:14px 0}
 .sum div{border:1px solid var(--line);border-radius:12px;padding:12px 14px}.sum b{display:block;font:700 24px/1.1 Archivo,sans-serif}
 </style>
-<section class="band" style="padding-top:0"><div class="wrap">
+<section class="band v-main" style="padding-top:0"><div class="wrap">
   <h2 style="font-size:26px">Day by day</h2>
   <div class="sum" id="sum"></div>
   <div class="scroll"><table class="stack" id="days"><thead><tr><th>Day</th><th>Low / high</th><th>Heat pump hrs</th><th>Gas hrs</th><th>Smart cost</th><th>All-gas cost</th><th>Rates</th></tr></thead><tbody></tbody></table></div>
+</div></section>
+
+<style>
+.btgrid{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:24px;align-items:start}
+@media(max-width:860px){.btgrid{grid-template-columns:minmax(0,1fr)}}
+.mbar{display:grid;grid-template-columns:4.5em minmax(0,1fr);gap:3px 10px;align-items:center;font-size:14px}
+.mbar .t{grid-row:span 3;color:var(--mut)}.mbar .t b{color:var(--ink)}
+</style>
+<section class="band v-bt"><div class="wrap">
+  <h1 style="font-size:clamp(28px,4vw,40px);font-weight:800;margin-bottom:8px">What would past winters have cost?</h1>
+  <p class="hint" style="max-width:80ch;font-size:15px">Replays the hourly outdoor temperatures from a past period through your house model, at today's rates and equipment, and prices it three ways. It uses the settings on the Today tab: heat load, heat pump COP curve, boiler efficiency and rates.</p>
+  <div class="btgrid" style="margin-top:18px">
+    <div class="card">
+      <label>Period<select id="btseason"></select></label>
+      <div class="row" id="btcustom" hidden>
+        <label>From<input id="btfrom" type="date"></label>
+        <label>To<input id="btto" type="date"></label>
+      </div>
+      <button id="btgo" type="button">Run backtest</button>
+      <button class="ghost" id="btcmp" type="button">Compare the last 3 winters</button>
+      <p class="hint" id="btmsg"></p>
+      <div class="kv" id="btin" style="font-size:14px"></div>
+    </div>
+    <div>
+      <div class="wk" id="btsum"></div>
+      <div id="btstats" class="res" style="margin-bottom:16px"></div>
+      <div class="dbars" id="btbars"></div>
+      <div id="btcmpout" style="margin-top:16px"></div>
+      <p class="wknote" id="btnote"></p>
+    </div>
+  </div>
 </div></section>
 
 <style>.method{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:24px}.method h3{font-size:18px;margin-bottom:6px}.method p,.method li{font-size:15px;max-width:68ch}</style>
@@ -340,8 +378,8 @@ th:first-child,td:first-child{text-align:left}th{font-size:13px;color:var(--mut)
   </div>
 </div></section>
 
-<script src="data.js?v=13"></script>
-<script src="reader.js?v=13"></script>
-<script src="app.js?v=13"></script>
+<script src="data.js?v=14"></script>
+<script src="reader.js?v=14"></script>
+<script src="app.js?v=14"></script>
 </body>
 </html>
