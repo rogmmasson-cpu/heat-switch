@@ -236,24 +236,66 @@ function hourCalc(h, I) {
   const gas = R.G / I.eff * 10, hp = R.E * 293.07 / c, Q = capMax(h.T, I);
   return { day, R, L, c, gas, hp, useHP: hp <= gas, short: L != null && Q != null && Q < L };
 }
+// Hour-by-hour heating cost under three strategies. The heat pump covers the load up to its capacity;
+// any shortfall is met by the boiler (in the heat-pump-only and smart cases).
+function hourCost(k, h, I) {
+  if (k.L == null || !isFinite(k.c)) return null;
+  const Q = capMax(h.T, I), hpHeat = Q != null ? Math.min(k.L, Q) : k.L, back = k.L - hpHeat;
+  const thermsGas = k.L / 1e5 / I.eff;
+  const kwhHP = hpHeat / 3412 / k.c, thermsBack = back / 1e5 / I.eff;
+  const allGas = thermsGas * k.R.G, allHP = kwhHP * k.R.E + thermsBack * k.R.G;
+  const smartHP = k.useHP;
+  return { heat: k.L, allGas, allHP, thermsGas, kwhHP, thermsBack,
+    smart: smartHP ? allHP : allGas, smKwh: smartHP ? kwhHP : 0, smTherms: smartHP ? thermsBack : thermsGas };
+}
 function table(I) {
-  const H = hours(), days = {}; let sm = 0, sg = 0, sh = 0, nh = 0, ng = 0, anyShort = false;
+  const H = hours(), days = {}; let nh = 0, ng = 0, anyShort = false;
+  const W = { heat: 0, allGas: 0, allHP: 0, smart: 0, thermsGas: 0, kwhHP: 0, thermsBack: 0, smKwh: 0, smTherms: 0, n: 0 };
   for (const h of H) {
-    const k = hourCalc(h, I), d = days[k.day] || (days[k.day] = { lo: 99, hi: -99, hp: 0, g: 0, sm: 0, ag: 0, R: k.R });
-    d.lo = Math.min(d.lo, h.T); d.hi = Math.max(d.hi, h.T); k.useHP ? (d.hp++, nh++) : (d.g++, ng++);
-    if (k.L != null) { const mm = k.L / 1e6, cg = mm * k.gas, ch = mm * k.hp; d.sm += Math.min(cg, ch); d.ag += cg; sm += Math.min(cg, ch); sg += cg; sh += ch; }
+    const k = hourCalc(h, I), d = days[k.day] || (days[k.day] = { lo: 99, hi: -99, hp: 0, g: 0, allGas: 0, allHP: 0, smart: 0, n: 0, R: k.R });
+    d.lo = Math.min(d.lo, h.T); d.hi = Math.max(d.hi, h.T); d.n++; k.useHP ? (d.hp++, nh++) : (d.g++, ng++);
+    const c = hourCost(k, h, I);
+    if (c) { for (const key of Object.keys(W)) if (key in c) W[key] += c[key]; W.n++; d.allGas += c.allGas; d.allHP += c.allHP; d.smart += c.smart; }
     if (k.short && k.useHP) anyShort = true;
   }
-  const hasL = I.load > 0;
+  const hasL = I.load > 0 && W.n > 0;
   $('days').tBodies[0].innerHTML = Object.entries(days).map(([d, D2]) => {
     const dt = new Date(d + 'T12:00');
-    return `<tr><td>${dt.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</td><td>${Math.round(D2.lo)}° / ${Math.round(D2.hi)}°</td><td>${D2.hp}</td><td>${D2.g}</td><td>${hasL ? usd(D2.sm) : ''}</td><td>${hasL ? usd(D2.ag) : ''}</td><td>${(D2.R.E * 100).toFixed(1)}¢ · $${D2.R.G.toFixed(2)}</td></tr>`;
+    return `<tr><td>${dt.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</td><td>${Math.round(D2.lo)}° / ${Math.round(D2.hi)}°</td><td>${D2.hp}</td><td>${D2.g}</td><td>${hasL ? usd(D2.smart) : ''}</td><td>${hasL ? usd(D2.allGas) : ''}</td><td>${(D2.R.E * 100).toFixed(1)}¢ · $${D2.R.G.toFixed(2)}</td></tr>`;
   }).join('') || `<tr><td colspan="7" class="mut">The forecast appears here once live weather loads.</td></tr>`;
-  const s = [[nh + ng ? Math.round(nh / (nh + ng) * 100) + '%' : '—', 'of hours on the heat pump']];
-  if (hasL && nh + ng) s.push([usd(sm), '7-day cost, switching smart'], [usd(sg), '7-day cost, gas only'], [usd(sh), '7-day cost, heat pump only']);
-  else s.push(['Add a design load', 'to see dollar estimates']);
+  const s = [[nh + ng ? Math.round(nh / (nh + ng) * 100) + '%' : '—', 'of hours the heat pump is cheaper']];
+  if (hasL) s.push([usd(W.smart), 'week, switching smart']);
   $('sum').innerHTML = s.map(x => `<div><b>${esc(x[0])}</b><span class="mut">${esc(x[1])}</span></div>`).join('');
   $('shortlg').hidden = !anyShort;
+  week(I, W, days, hasL, H.length);
+}
+function week(I, W, days, hasL, nHours) {
+  if (!nHours) { $('wk').innerHTML = ''; $('dbars').innerHTML = ''; $('wknote').textContent = 'The weekly estimate appears once the forecast loads.'; return; }
+  if (!hasL) {
+    $('wk').innerHTML = ''; $('dbars').innerHTML = '';
+    $('wknote').textContent = 'To price the week, the app needs your house\'s heat load: enter a design load in "Boiler and house", or fit it from Emporia data below.';
+    return;
+  }
+  const dd = Math.round(nHours / 24 * 10) / 10, cheaper = W.allHP <= W.allGas ? 'heat pump' : 'gas';
+  const diff = Math.abs(W.allGas - W.allHP), save = W.allGas - W.smart, saveHP = W.allHP - W.smart;
+  $('wkh').textContent = `Heating cost, next ${dd} days`;
+  $('wk').innerHTML = [
+    ['g', usd(W.allGas), 'Gas boiler only', `${W.thermsGas.toFixed(1)} therms`],
+    ['h', usd(W.allHP), 'Heat pump only', `${Math.round(W.kwhHP)} kWh${W.thermsBack > 0.05 ? ` + ${W.thermsBack.toFixed(1)} therms backup` : ''}`],
+    ['', usd(W.smart), 'Switching hour by hour', `${Math.round(W.smKwh)} kWh + ${W.smTherms.toFixed(1)} therms`],
+    ['', usd(diff), `Saved by the ${cheaper}`, `${(diff / Math.max(W.allGas, W.allHP) * 100).toFixed(0)}% vs. the other fuel alone`]
+  ].map(x => `<div class="${x[0]}"><small class="mut">${esc(x[2])}</small><b>${esc(x[1])}</b><small class="mut">${esc(x[3])}</small></div>`).join('');
+  const mx = Math.max(...Object.values(days).map(d => Math.max(d.allGas, d.allHP)), 0.01);
+  $('dbars').innerHTML = Object.entries(days).filter(([, d]) => d.n).map(([k, d]) => {
+    const dt = new Date(k + 'T12:00');
+    return `<div class="dbar"><div class="t"><b>${dt.toLocaleDateString(undefined, { weekday: 'short' })}</b> ${dt.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}<br>${Math.round(d.lo)}–${Math.round(d.hi)}°F${d.n < 24 ? ` · ${d.n}h` : ''}</div>
+      <div class="bl"><span class="bar" style="width:${(d.allGas / mx * 60).toFixed(1)}%;background:var(--gas)"></span>${usd(d.allGas)} gas</div>
+      <div class="bl"><span class="bar" style="width:${(d.allHP / mx * 60).toFixed(1)}%;background:var(--hp)"></span>${usd(d.allHP)} heat pump</div></div>`;
+  }).join('');
+  $('wknote').textContent = `Heat needed: ${(W.heat / 1e6).toFixed(2)} million Btu over ${Math.round(nHours)} forecast hours, from your heat-loss model (${Math.round(I.load).toLocaleString()} Btu/h at ${I.dt}°F, no heat above ${I.tb}°F). ` +
+    `Rates follow the rate calendar for each day. Switching hour by hour saves ${usd(save)} vs. gas only and ${usd(saveHP)} vs. heat pump only. ` +
+    (W.thermsBack > 0.05 ? 'Some hours exceed the heat pump\'s capacity; the boiler covers the rest in the heat-pump-only case. ' : '') +
+    'Customer charges are not included.';
 }
 function draw(I, xo) {
   const s = $('svg'), W = s.clientWidth, Hh = s.clientHeight; if (!W) return;
