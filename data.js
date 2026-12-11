@@ -56,7 +56,19 @@ window.HS_DATA = {
     '1990':  { n: '1990–2011', wall: 0.085, ceil: 0.035, win: 0.40, ach50: 6 },   // R-13 walls, R-30 attic
     '2012':  { n: '2012 or later', wall: 0.06, ceil: 0.026, win: 0.30, ach50: 3 } // IECC 2012+ in MA: R-20 walls, R-49 attic, U-0.30 windows, 3 ACH50 tested
   },
-  upgrades: { wall: 0.08, ceil: 0.026, win: 0.30, air: 0.75 },
+  upgrades: { wall: 0.083, ceil: 0.026, win: 0.30, air: 0.75 },
+  // Wall assemblies: whole-wall U-values (framing, sheathing, drywall and air films included), Btu/h·ft²·°F.
+  walls: {
+    era:      { n: 'Typical for the era', u: null },
+    open2x4:  { n: '2x4, no insulation (or balloon frame)', u: 0.24 },
+    batt2x4:  { n: '2x4 with fiberglass batts (R-11/R-13)', u: 0.095 },
+    dense2x4: { n: '2x4 with dense-pack cellulose', u: 0.083 },
+    batt2x6:  { n: '2x6 with batts (R-19/R-21)', u: 0.062 },
+    foam2x4:  { n: '2x4 batts + 1" exterior foam (R-13 + R-5)', u: 0.059 },
+    foam2x6:  { n: '2x6 batts + 1" exterior foam (R-21 + R-5)', u: 0.045 },
+    high:     { n: 'Double-stud, SIP or thick exterior foam (R-30+)', u: 0.029 },
+    brick:    { n: 'Solid brick or masonry, no insulation', u: 0.35 }
+  },
   // Style geometry: stories (footprint = area / s), effective exterior wall height (ft of perimeter), roof/ceiling area per ft² of footprint,
   // perimeter multiplier for extra corners, N factor to convert ACH50 to average natural air changes (taller houses leak more by stack effect).
   styles: {
@@ -71,7 +83,7 @@ window.HS_DATA = {
   defaults: {
     zip:'', tman:'', eutil:'ma-es-e', gutil:'nstar', hprate:true, eprice:'', gprice:'',
     model:'fuj-24', c5:'', c17:'', c47:'', q5:'', q17:'', q47:'', cm5:'', cm17:'', cm47:'', qm5:'', qm17:'', qm47:'',
-    derate:0, defrost:8, eff:85, dload:'', dtemp:9, tbal:62, tin:68, fitcut:50, tday:'', tnight:'', nfrom:22, nto:6, hstyle:'cape', hsqft:'', hera:'1940', hfound:'bsmt', huwall:false, huattic:false, huwin:false, huair:false, hwin:15, hgain:1500,
+    derate:0, defrost:8, eff:85, dload:'', dtemp:9, tbal:62, tin:68, fitcut:50, tday:'', tnight:'', nfrom:22, nto:6, hstyle:'cape', hsqft:'', hwall:'era', hera:'1940', hfound:'bsmt', huwall:false, huattic:false, huwin:false, huair:false, hwin:15, hgain:1500,
     calendar:[], models:[]
   }
 };

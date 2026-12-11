@@ -39,6 +39,7 @@
     [/heat pump short of load|short of load/i, 'Hours when the house needed more heat than the heat pump can make, so the boiler had to help.'],
     [/^windows \(% of floor/i, 'Total window area as a share of floor area. About 15% is typical.'],
     [/^indoor heat gains/i, 'Heat from people, lights and appliances, in Btu per hour. About 1,500 is typical for a family home.'],
+    [/^wall construction/i, 'How the outside walls are built. 2x6 walls hold thicker insulation than 2x4, and foam board on the outside stops heat leaking through the wood studs. "Typical for the era" uses what was common when the house was built. The U-value in brackets is heat lost per square foot per °F; lower is better.'],
     [/^heated floor area/i, 'Finished, heated floor space above ground, in square feet.']
   ];
   const find = t => { const s = t.replace(/\s+/g, ' ').trim(); if (!s || s.length > 60) return null; for (const [re, tip] of TIPS) if (re.test(s)) return tip; return null; };
