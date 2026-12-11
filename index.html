@@ -314,6 +314,45 @@ details[open]>summary{margin-bottom:8px}
       </div>
     </div>
   </div>
+  <div class="card" style="background:transparent;border:1px solid var(--line);margin-top:16px">
+    <h2>Or estimate it from your house's details</h2>
+    <div class="fit">
+      <div style="display:flex;flex-direction:column;gap:12px">
+        <p class="hint">No energy monitor? This adds up heat loss through each part of the house (walls, windows, doors, roof, floor, air leaks), the same method as a Manual J load calculation, using typical insulation and air leakage for the house's era. Measured Emporia data is more accurate; use this as a starting point or a cross-check.</p>
+        <div class="row">
+          <label>House style<select id="hstyle">
+            <option value="ranch">Ranch (1 story)</option><option value="cape">Cape (1½ story)</option><option value="colonial">Colonial (2 story)</option>
+            <option value="split">Split-level / raised ranch</option><option value="victorian">Victorian / complex 2½ story</option></select></label>
+          <label>Heated floor area (sq ft)<input id="hsqft" type="number" step="50" placeholder="above grade"></label>
+        </div>
+        <div class="row">
+          <label>Built<select id="hera">
+            <option value="pre1940">Before 1940</option><option value="1940">1940–1969</option><option value="1970">1970–1989</option>
+            <option value="1990">1990–2011</option><option value="2012">2012 or later</option></select></label>
+          <label>Foundation<select id="hfound">
+            <option value="bsmt">Unheated basement</option><option value="hbsmt">Heated basement</option><option value="slab">Slab on grade</option><option value="crawl">Vented crawlspace</option></select></label>
+        </div>
+        <p class="sub">Upgrades since it was built</p>
+        <div class="cols">
+          <label><input type="checkbox" id="huwall">Walls insulated (blown-in or dense-pack)</label>
+          <label><input type="checkbox" id="huattic">Attic brought up to R-49</label>
+          <label><input type="checkbox" id="huwin">Replacement windows (double-pane low-e)</label>
+          <label><input type="checkbox" id="huair">Professionally air sealed</label>
+        </div>
+        <div class="row">
+          <label>Windows (% of floor area)<input id="hwin" type="number" step="1"></label>
+          <label>Indoor heat gains (Btu/h)<input id="hgain" type="number" step="100"></label>
+        </div>
+        <p class="hint">Uses the indoor temperature from the Emporia section and the design temperature from "Boiler and house".</p>
+      </div>
+      <div>
+        <div class="res" id="estres"></div>
+        <div class="scroll" style="margin-top:12px"><table id="esttab" class="stack"></table></div>
+        <p class="hint" id="estnote" style="margin-top:8px"></p>
+        <button class="ghost" id="estapply" type="button" hidden>Use this estimate in the calculator</button>
+      </div>
+    </div>
+  </div>
 </div></section>
 
 <style>
@@ -378,8 +417,8 @@ th:first-child,td:first-child{text-align:left}th{font-size:13px;color:var(--mut)
   </div>
 </div></section>
 
-<script src="data.js?v=14"></script>
-<script src="reader.js?v=14"></script>
-<script src="app.js?v=14"></script>
+<script src="data.js?v=15"></script>
+<script src="reader.js?v=15"></script>
+<script src="app.js?v=15"></script>
 </body>
 </html>

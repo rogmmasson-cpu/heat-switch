@@ -45,11 +45,33 @@ window.HS_DATA = {
     {id:'chil-34', n:'Chiltrix CX34 (air-to-water)', c:[1.98,2.43,3.48], q:[null,null,null], cmin:[null,null,null], qmin:[null,null,null], s:'ENERGY STAR ETA list; 105 °F water (110 °F at 5 °F).'},
     {id:'sp-48', n:'SpacePak LAHP48 (air-to-water)', c:[1.99,2.35,3.18], q:[null,null,null], cmin:[null,null,null], qmin:[null,null,null], s:'ENERGY STAR ETA list; 105 °F water (110 °F at 5 °F).'}
   ],
+  // House heat-loss estimator. U-values are whole-assembly (framing included), Btu/h·ft²·°F.
+  // Era defaults: typical construction of the period in cold climates (ENERGY STAR/DOE typical-home assumptions,
+  // utility audit tables by year built). ACH50 (air changes per hour at 50 Pa) follows the LBNL Residential
+  // Diagnostics Database finding that older, smaller homes leak more; retrofits cut leakage about 20–30%.
+  eras: {
+    pre1940: { n: 'Before 1940', wall: 0.25, ceil: 0.08, win: 0.55, ach50: 18 },  // uninsulated plaster walls, some attic insulation, single + storm windows
+    '1940':  { n: '1940–1969', wall: 0.16, ceil: 0.07, win: 0.50, ach50: 12 },    // thin or no wall batts, ~R-13 attic, single + storm
+    '1970':  { n: '1970–1989', wall: 0.10, ceil: 0.05, win: 0.50, ach50: 9 },     // R-11 walls, R-19 attic, early double-pane
+    '1990':  { n: '1990–2011', wall: 0.085, ceil: 0.035, win: 0.40, ach50: 6 },   // R-13 walls, R-30 attic
+    '2012':  { n: '2012 or later', wall: 0.06, ceil: 0.026, win: 0.30, ach50: 3 } // IECC 2012+ in MA: R-20 walls, R-49 attic, U-0.30 windows, 3 ACH50 tested
+  },
+  upgrades: { wall: 0.08, ceil: 0.026, win: 0.30, air: 0.75 },
+  // Style geometry: stories (footprint = area / s), effective exterior wall height (ft of perimeter), roof/ceiling area per ft² of footprint,
+  // perimeter multiplier for extra corners, N factor to convert ACH50 to average natural air changes (taller houses leak more by stack effect).
+  styles: {
+    ranch:     { n: 'Ranch', s: 1.0, h: 8.5, roof: 1.0, per: 1.0, N: 20 },
+    cape:      { n: 'Cape', s: 1.6, h: 11.5, roof: 1.25, per: 1.0, N: 18 },
+    colonial:  { n: 'Colonial', s: 2.0, h: 17, roof: 1.0, per: 1.0, N: 17 },
+    split:     { n: 'Split-level', s: 1.5, h: 13, roof: 1.05, per: 1.08, N: 18 },
+    victorian: { n: 'Victorian / complex', s: 2.2, h: 20, roof: 1.15, per: 1.18, N: 16 }
+  },
+  foundations: { bsmt: { n: 'Unheated basement', perFt2: 0.05 }, hbsmt: { n: 'Heated basement', perFt: 1.0, vol: 7 }, slab: { n: 'Slab on grade', perFt: 0.6 }, crawl: { n: 'Vented crawlspace', perFt2: 0.12 } },
   // Public defaults. A household profile (JSON) overrides these.
   defaults: {
     zip:'', tman:'', eutil:'ma-es-e', gutil:'nstar', hprate:true, eprice:'', gprice:'',
     model:'fuj-24', c5:'', c17:'', c47:'', q5:'', q17:'', q47:'', cm5:'', cm17:'', cm47:'', qm5:'', qm17:'', qm47:'',
-    derate:0, defrost:8, eff:85, dload:'', dtemp:9, tbal:62, tin:68, fitcut:50, tday:'', tnight:'', nfrom:22, nto:6,
+    derate:0, defrost:8, eff:85, dload:'', dtemp:9, tbal:62, tin:68, fitcut:50, tday:'', tnight:'', nfrom:22, nto:6, hstyle:'cape', hsqft:'', hera:'1940', hfound:'bsmt', huwall:false, huattic:false, huwin:false, huair:false, hwin:15, hgain:1500,
     calendar:[], models:[]
   }
 };

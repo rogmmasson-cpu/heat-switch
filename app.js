@@ -6,7 +6,7 @@ const LS = {
   get(k, d) { try { const v = localStorage.getItem('hs2_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('hs2_' + k, JSON.stringify(v)); } catch (e) {} }
 };
-const FIELDS = ['zip','tman','eutil','gutil','hprate','eprice','gprice','model','c5','c17','c47','q5','q17','q47','cm5','cm17','cm47','qm5','qm17','qm47','derate','defrost','eff','dload','dtemp','tbal','tin','fitcut','tday','tnight','nfrom','nto'];
+const FIELDS = ['zip','tman','eutil','gutil','hprate','eprice','gprice','model','c5','c17','c47','q5','q17','q47','cm5','cm17','cm47','qm5','qm17','qm47','derate','defrost','eff','dload','dtemp','tbal','tin','fitcut','tday','tnight','nfrom','nto','hstyle','hsqft','hera','hfound','huwall','huattic','huwin','huair','hwin','hgain'];
 const TP = [5, 17, 47];
 let S = { calendar: [], models: [], lat: null, lon: null, place: '', state: '' };
 let wx = null, emp = null, fitR = null;
@@ -484,7 +484,7 @@ async function runFit() {
       [Math.round(bal) + '°F', 'balance point'], [r2.toFixed(2), `R², ${U.length} days`]]
       .map(x => `<div><b>${esc(x[0])}</b><span class="mut">${esc(x[1])}</span></div>`).join('');
     $('fitmsg').textContent = `Used ${U.length} days. Skipped ${nWarm} with a low above ${cut}°F and ${nOff} with the heat pump barely running. Indoor gains averaged ${Math.round(gain).toLocaleString()} Btu/h. Coldest day in the data: ${Math.round(minT)}°F, so loads well below that are an extrapolation. Delivered heat uses the full-capacity COP curve with your field derate.`;
-    $('fitapply').hidden = false; drawFit();
+    $('fitapply').hidden = false; drawFit(); estimate();
   } catch (err) { $('fitmsg').textContent = err.message; }
   $('fitgo').disabled = false;
 }
@@ -534,6 +534,40 @@ $('imp').onchange = async e => {
   catch (err) { $('profmsg').textContent = 'That file is not a Heat switch profile.'; }
 };
 $('reset').onclick = () => { load(null); persist(); $('profmsg').textContent = 'Reset to defaults.'; render(); };
+
+/* ---------- heat loss estimated from house details (simplified Manual J) ---------- */
+let estR = null;
+function estimate() {
+  const A = num('hsqft'), st = D.styles[$('hstyle').value], era = D.eras[$('hera').value], fd = D.foundations[$('hfound').value];
+  if (!(A > 200) || !st || !era) { $('estres').innerHTML = ''; $('esttab').innerHTML = ''; $('estnote').textContent = 'Enter the heated floor area to see an estimate.'; $('estapply').hidden = true; estR = null; return; }
+  const up = D.upgrades, I = inputs(), tin = isFinite(I.tin) ? I.tin : 68, dt = isFinite(I.dt) ? I.dt : 9;
+  const F = A / st.s, W = Math.sqrt(F / 1.6), L = 1.6 * W, P = 2 * (L + W) * st.per;
+  const winA = A * (isFinite(num('hwin')) ? num('hwin') : 15) / 100, doorA = 40, wallA = Math.max(0, P * st.h - winA - doorA), ceilA = F * st.roof;
+  const Uw = $('huwall').checked ? Math.min(era.wall, up.wall) : era.wall, Uc = $('huattic').checked ? Math.min(era.ceil, up.ceil) : era.ceil, Uwin = $('huwin').checked ? Math.min(era.win, up.win) : era.win;
+  const ach50 = era.ach50 * ($('huair').checked ? up.air : 1), vol = A * 8.5 + (fd.vol ? F * fd.vol : 0), achN = ach50 / st.N;
+  const parts = [
+    ['Walls', wallA, Uw], ['Windows', winA, Uwin], ['Doors', doorA, 0.4], [st.roof > 1.1 ? 'Roof, sloped ceilings, knee walls' : 'Ceiling / roof', ceilA, Uc],
+    [fd.n, fd.perFt2 ? F : P, fd.perFt2 || fd.perFt, !!fd.perFt],
+    ['Air leakage', vol, 0.018 * achN, false, `${ach50.toFixed(1)} ACH50 → ${achN.toFixed(2)} air changes/h × ${Math.round(vol).toLocaleString()} ft³`]
+  ].map(p => ({ n: p[0], a: p[1], u: p[2], ua: p[1] * p[2], perFt: p[3], note: p[4] }));
+  const UA = parts.reduce((s, p) => s + p.ua, 0), gain = isFinite(num('hgain')) ? num('hgain') : 1500;
+  const bal = tin - gain / UA, dl = UA * (tin - dt) - gain, per = UA * (tin - dt) / A;
+  estR = { UA, bal, dl, dt };
+  $('estres').innerHTML = [[Math.round(UA) + ' Btu/h·°F', 'heat loss'], [Math.round(dl).toLocaleString() + ' Btu/h', `heating load at ${dt}°F`], [Math.round(bal) + '°F', 'balance point'], [per.toFixed(1) + ' Btu/h·ft²', `at ${dt}°F (before gains)`]]
+    .map(x => `<div><b>${esc(x[0])}</b><span class="mut">${esc(x[1])}</span></div>`).join('');
+  $('esttab').innerHTML = `<thead><tr><th>Part</th><th>Area</th><th>U-value</th><th>Btu/h·°F</th><th>Share</th></tr></thead><tbody>` +
+    parts.map(p => `<tr><td>${esc(p.n)}${p.note ? `<br><span class="mut" style="font-size:12px;white-space:normal">${esc(p.note)}</span>` : ''}</td><td>${p.n === 'Air leakage' ? '—' : Math.round(p.a).toLocaleString() + (p.perFt ? ' ft perimeter' : ' ft²')}</td><td>${p.n === 'Air leakage' ? '—' : p.u.toFixed(3)}</td><td>${Math.round(p.ua)}</td><td>${(p.ua / UA * 100).toFixed(0)}%</td></tr>`).join('') +
+    `<tr><td><b>Total</b></td><td></td><td></td><td><b>${Math.round(UA)}</b></td><td>100%</td></tr></tbody>`;
+  const fitTxt = fitR ? ` Your Emporia data measured ${Math.round(fitR.UA)} Btu/h·°F, so this estimate is ${Math.abs((UA / fitR.UA - 1) * 100).toFixed(0)}% ${UA > fitR.UA ? 'higher' : 'lower'}; trust the measurement.` : '';
+  $('estnote').textContent = `Footprint about ${Math.round(L)} × ${Math.round(W)} ft, ${Math.round(P)} ft of perimeter. U-values include framing; lower is better. Typical audited homes run about 12–19 Btu/h per ft² at 0°F; new code-built homes 10–12 at +8°F. Estimates like this usually come out 10–30% above measured heat loss, mostly from air leakage, which varies widely house to house; a blower-door test (free with a Mass Save assessment) pins it down.${fitTxt}`;
+  $('estapply').hidden = false;
+}
+for (const id of ['hstyle', 'hsqft', 'hera', 'hfound', 'huwall', 'huattic', 'huwin', 'huair', 'hwin', 'hgain', 'tin', 'dtemp']) $(id).addEventListener(['hstyle', 'hera', 'hfound'].includes(id) || $(id).type === 'checkbox' ? 'change' : 'input', () => { persist(); estimate(); });
+$('estapply').onclick = () => {
+  if (!estR) return;
+  $('dload').value = Math.round(estR.dl / 100) * 100; $('dtemp').value = estR.dt; $('tbal').value = Math.round(estR.bal);
+  render(); $('dload').scrollIntoView({ behavior: 'smooth', block: 'center' });
+};
 
 /* ---------- one-page PDF report ---------- */
 const JSPDF = 'https://cdn.jsdelivr.net/npm/jspdf@4.2.1/dist/jspdf.umd.min.js';
@@ -879,7 +913,7 @@ $('eutil').onchange = $('gutil').onchange = $('hprate').onchange = () => { apply
 $('model').onchange = () => { setModel($('model').value); render(); };
 const modelKeys = ['c5','c17','c47','q5','q17','q47','cm5','cm17','cm47','qm5','qm17','qm47'];
 for (const el of document.querySelectorAll('input')) {
-  if (['zip','eiakey','newname','emp','wxfile','imp','gainpct','billfiles','billphotos','billcam','tagcam','hpmodel','tagfile','tagafue','tagin','tagout','akey'].includes(el.id) || el.closest('#cal') || el.type === 'checkbox' && el.id !== 'hprate') continue;
+  if (['zip','eiakey','newname','emp','wxfile','imp','gainpct','billfiles','billphotos','billcam','tagcam','hpmodel','tagfile','tagafue','tagin','tagout','akey','hsqft','hwin','hgain'].includes(el.id) || el.closest('#cal') || el.type === 'checkbox' && el.id !== 'hprate') continue;
   el.addEventListener('input', () => {
     if (el.id === 'eprice' || el.id === 'gprice') rateMsg('Using your typed rate.');
     if (modelKeys.includes(el.id) && !S.models.some(m => m.id === $('model').value)) { $('model').value = 'custom'; showSrc(null); }
@@ -903,6 +937,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.se
 $('eiakey').value = LS.get('eia', '');
 load(LS.get('profile', null));
 render();
+estimate();
 route();
 if ($('zip').value) lookup();
 }
