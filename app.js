@@ -427,12 +427,91 @@ $('imp').onchange = async e => {
 };
 $('reset').onclick = () => { load(null); persist(); $('profmsg').textContent = 'Reset to defaults.'; render(); };
 
+/* ---------- readers: bills, boiler tag, COP helper ---------- */
+const R = window.HSReader;
+const engine = () => $('engine').value;
+async function readAny(file, kind, msgEl) {
+  if (engine() === 'claude') {
+    const key = $('akey').value.trim(); if (!key) throw new Error('Add your Anthropic API key in the Profile card, or switch the photo reader to "This device".');
+    msgEl.textContent = `Claude is reading ${file.name}…`;
+    return { claude: await R.claude(file, kind, key) };
+  }
+  msgEl.textContent = `Reading ${file.name}…`;
+  return { text: await R.readFile(file, p => msgEl.textContent = `Reading ${file.name}… ${Math.round(p * 100)}%`) };
+}
+let billLines = [];
+$('billgo').onclick = async () => {
+  const files = [...$('billfiles').files], pasted = $('billtext').value.trim();
+  if (!files.length && !pasted) { $('billmsg').textContent = 'Choose a bill file or paste the bill text.'; return; }
+  $('billgo').disabled = true; billLines = [];
+  try {
+    for (const f of files) { const r = await readAny(f, 'bill', $('billmsg')); billLines.push(...(r.claude || R.parse(r.text)).map(l => ({ ...l, src: f.name }))); }
+    if (pasted) billLines.push(...R.parse(pasted).map(l => ({ ...l, src: 'pasted text' })));
+    $('billmsg').textContent = billLines.length ? `Found ${billLines.length} per-unit lines. Rates marked * had a lost decimal point restored from the dollar amount; check them.` : 'No per-unit lines found. Try a clearer image, the PDF, or the Claude photo reader.';
+  } catch (e) { $('billmsg').textContent = e.message; }
+  $('billgo').disabled = false; drawBills();
+};
+function drawBills() {
+  const groups = [...new Set(billLines.map(l => l.src + '|' + l.unit))];
+  $('billout').innerHTML = groups.map(gk => {
+    const [src, u] = [gk.slice(0, gk.lastIndexOf('|')), gk.slice(gk.lastIndexOf('|') + 1)];
+    const L = billLines.map((l, i) => ({ l, i })).filter(x => x.l.unit === u && x.l.src === src);
+    const tot = L.reduce((a, x) => a + (x.l.use && isFinite(x.l.rate) ? x.l.rate : 0), 0);
+    const per = u === 'kWh' ? '/kWh' : u === 'ccf' ? '/ccf' : '/therm';
+    const btn = u === 'kWh' ? `<button class="ghost sm" data-use="E" data-v="${tot}" type="button">Use as my electric rate</button>` : `<button class="ghost sm" data-use="G" data-v="${u === 'ccf' ? tot / 1.037 : tot}" type="button">Use as my gas rate${u === 'ccf' ? ' (÷1.037 therms/ccf)' : ''}</button>`;
+    return `<table class="bt"><thead><tr><th></th><th>${u === 'kWh' ? 'Electric' : 'Gas'} · ${esc(src)}</th><th>Qty</th><th>Rate $${per}</th></tr></thead><tbody>` +
+      L.map(({ l, i }) => `<tr class="${l.use ? '' : 'off'}"><td><input type="checkbox" data-bi="${i}" ${l.use ? 'checked' : ''} aria-label="Include"></td><td>${esc(l.label)}${l.note ? ` <span class="mut">(${esc(l.note)})</span>` : ''}</td><td>${esc(l.qty.toLocaleString())}</td><td><input type="number" step="0.00001" data-br="${i}" value="${l.rate}" aria-label="Rate">${l.fixed ? ' *' : ''}</td></tr>`).join('') +
+      `</tbody></table><div class="btot"><span>Total: $${tot.toFixed(5)}${per}</span>${btn}</div>`;
+  }).join('');
+}
+$('billout').addEventListener('input', e => {
+  const t = e.target;
+  if (t.dataset.bi != null) { billLines[+t.dataset.bi].use = t.checked; drawBills(); }
+  if (t.dataset.br != null) { billLines[+t.dataset.br].rate = parseFloat(t.value); }
+});
+$('billout').addEventListener('change', e => { if (e.target.dataset.br != null) drawBills(); });
+$('billout').addEventListener('click', e => {
+  const b = e.target.closest('[data-use]'); if (!b) return; const v = +b.dataset.v;
+  if (b.dataset.use === 'E') { $('eutil').value = 'other'; $('eprice').value = v.toFixed(5); }
+  else { $('gutil').value = 'other'; $('gprice').value = v.toFixed(4); }
+  rateMsg(`Using rates read from your bill (customer charges excluded).`); render();
+  b.textContent = 'Applied ✓';
+});
+$('tagfile').onchange = async e => {
+  const files = [...e.target.files]; if (!files.length) return;
+  const got = { afue: NaN, input: NaN, output: NaN };
+  try {
+    for (const f of files) {
+      const r = await readAny(f, 'boiler', $('tagmsg')), o = r.claude || R.parseBoiler(r.text);
+      for (const k of ['afue', 'input', 'output']) if (!isFinite(got[k]) && isFinite(o[k])) got[k] = o[k];
+    }
+    $('tagafue').value = isFinite(got.afue) ? got.afue : ''; $('tagin').value = isFinite(got.input) ? got.input : ''; $('tagout').value = isFinite(got.output) ? got.output : '';
+    const found = ['afue', 'input', 'output'].filter(k => isFinite(got[k])).length;
+    $('tagmsg').textContent = found ? 'Check the numbers against the tag, then choose which to use.' : 'Could not read the numbers. Type them in from the tag, or try the Claude photo reader.';
+  } catch (err) { $('tagmsg').textContent = err.message; }
+};
+$('useafue').onclick = () => { const v = num('tagafue'); if (v > 40 && v < 100) { $('eff').value = v; render(); $('tagmsg').textContent = `Boiler efficiency set to ${v}% (AFUE).`; } };
+$('useratio').onclick = () => { const i = num('tagin'), o = num('tagout'); if (i > 0 && o > 0 && o < i) { const v = Math.round(o / i * 1000) / 10; $('eff').value = v; render(); $('tagmsg').textContent = `Boiler efficiency set to ${v}% (output ÷ input).`; } };
+const norm = s => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
+$('hpmodel').addEventListener('input', () => {
+  const m = $('hpmodel').value.trim(), n = norm(m);
+  const codes = x => (x.n.match(/[A-Z0-9][A-Z0-9-]{6,}/g) || []).map(norm);
+  const hit = n.length >= 6 && allModels().find(x => codes(x).some(c => c.includes(n) || n.includes(c)));
+  $('hpmatch').innerHTML = hit ? `In the library: ${esc(hit.n)}. <button class="ghost sm" id="usehit" type="button">Use it</button>` : n.length >= 6 ? 'Not in the built-in library yet. Follow the steps below.' : '';
+  if (hit) $('usehit').onclick = () => { setModel(hit.id); render(); };
+  const q = encodeURIComponent(`${m} heat pump submittal heating capacity COP 5F 17F 47F`);
+  $('weblink').href = 'https://www.google.com/search?q=' + q;
+});
+$('copymodel').onclick = async () => { try { await navigator.clipboard.writeText($('hpmodel').value.trim()); $('copymodel').textContent = 'Copied ✓'; } catch (e) { $('copymodel').textContent = 'Copy failed: select the box and copy'; } };
+$('akey').value = LS.get('akey', ''); $('engine').value = LS.get('engine', 'device');
+$('akey').onchange = () => LS.set('akey', $('akey').value.trim()); $('engine').onchange = () => LS.set('engine', $('engine').value);
+
 /* ---------- wiring ---------- */
 $('eutil').onchange = $('gutil').onchange = $('hprate').onchange = () => { applyRates(); render(); };
 $('model').onchange = () => { setModel($('model').value); render(); };
 const modelKeys = ['c5','c17','c47','q5','q17','q47','cm5','cm17','cm47','qm5','qm17','qm47'];
 for (const el of document.querySelectorAll('input')) {
-  if (['zip','eiakey','newname','emp','wxfile','imp','gainpct'].includes(el.id) || el.closest('#cal') || el.type === 'checkbox' && el.id !== 'hprate') continue;
+  if (['zip','eiakey','newname','emp','wxfile','imp','gainpct','billfiles','hpmodel','tagfile','tagafue','tagin','tagout','akey'].includes(el.id) || el.closest('#cal') || el.type === 'checkbox' && el.id !== 'hprate') continue;
   el.addEventListener('input', () => {
     if (el.id === 'eprice' || el.id === 'gprice') rateMsg('Using your typed rate.');
     if (modelKeys.includes(el.id) && !S.models.some(m => m.id === $('model').value)) { $('model').value = 'custom'; showSrc(null); }

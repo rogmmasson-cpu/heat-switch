@@ -89,6 +89,10 @@ details[open]>summary{margin-bottom:8px}
 .cal{display:grid;gap:8px}.cal .r{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr) auto;gap:6px;align-items:end}
 .cal input{min-height:40px;padding:8px}
 .sub{font-size:13px;color:var(--mut);margin:4px 0 0}
+.steps{margin:4px 0 0;padding-left:20px;font-size:14px;display:grid;gap:8px}.steps button{margin-top:4px}
+.bt{width:100%;font-size:14px}.bt td,.bt th{padding:6px 4px;white-space:normal}.bt input[type=number]{min-height:36px;padding:6px;width:7.5em}.bt input[type=checkbox]{width:20px;min-height:20px}
+.bt tr.off td{color:var(--mut);text-decoration:line-through}.bt tr.off td:first-child,.bt tr.off td:last-child{text-decoration:none}
+.btot{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:8px 0 14px;font-weight:600}
 </style>
 <section class="band" style="padding-top:0"><div class="wrap grid">
   <div class="card">
@@ -117,6 +121,16 @@ details[open]>summary{margin-bottom:8px}
       <p class="hint">Pulls the latest monthly state-average residential price from the U.S. Energy Information Administration. Needs a free key from eia.gov/opendata. State averages include fixed charges, so they run higher than your true per-unit price.</p>
       <div class="inline"><label>EIA API key<input id="eiakey" autocomplete="off"></label><button class="ghost" id="eiago" type="button">Fetch</button></div>
     </details>
+  </div>
+
+  <div class="card" style="grid-column:1/-1">
+    <h2>Rates from my bills</h2>
+    <p class="hint">Upload your latest electric and gas bills (PDF, screenshot or photo). The app finds every per-unit line, like "1264 kWh × .18590", and adds them up. Fixed customer charges are left out. Check the lines, then use the totals.</p>
+    <label>Bill files<input id="billfiles" type="file" accept=".pdf,image/*" multiple></label>
+    <details><summary>Or paste the bill text</summary><textarea id="billtext" rows="5" style="width:100%;font:inherit;font-size:15px;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)" placeholder="Paste the charges section of your bill"></textarea></details>
+    <button id="billgo" type="button">Read bills</button>
+    <p class="hint" id="billmsg"></p>
+    <div id="billout"></div>
   </div>
 
   <div class="card">
@@ -150,6 +164,16 @@ details[open]>summary{margin-bottom:8px}
     </details>
     <label>Field derate on COP (%)<input id="derate" type="number" step="1"></label>
     <p class="hint" id="modelsrc"></p>
+    <details id="copdet"><summary>Find my heat pump's COP</summary>
+      <label>Outdoor unit model number<input id="hpmodel" placeholder="e.g. AOU24RLXFZH" autocomplete="off"></label>
+      <p class="hint" id="hpmatch"></p>
+      <ol class="steps">
+        <li><b>Search the NEEP list.</b> <a id="neeplink" href="https://ashp.neep.org/" target="_blank" rel="noopener">Open the NEEP cold-climate heat pump list</a>, search your outdoor model, and pick the listing with your indoor unit(s). <button class="ghost sm" id="copymodel" type="button">Copy model number</button></li>
+        <li><b>Copy the heating table.</b> NEEP lists heating at 47, 17 and 5°F. The <i>Maximum</i> row's COP and Btu/h go in the boxes above; the <i>Minimum</i> row goes under Part-load.</li>
+        <li><b>Not on NEEP?</b> Look up the <a id="ahrilink" href="https://www.ahridirectory.org/" target="_blank" rel="noopener">AHRI Directory</a> (capacity and HSPF2) or the maker's submittal or engineering data, which usually has a heating table by outdoor temperature. <a id="weblink" href="https://www.google.com/search?q=heat+pump+submittal+heating+capacity+COP+5F+17F+47F" target="_blank" rel="noopener">Search the web for the spec sheet</a>.</li>
+        <li><b>Save it</b> as a model below so it travels with your profile.</li>
+      </ol>
+    </details>
     <details><summary>Save these numbers as a model</summary>
       <p class="hint">Find your model on the <a href="https://ashp.neep.org/" target="_blank" rel="noopener">NEEP cold-climate heat pump list</a>, enter its numbers above, then save it. Saved models travel with your profile.</p>
       <div class="inline"><label>Model name<input id="newname" placeholder="e.g. Mitsubishi MXZ-3C30NAHZ2"></label><button class="ghost" id="save" type="button">Save</button></div>
@@ -161,6 +185,18 @@ details[open]>summary{margin-bottom:8px}
     <h2>Boiler and house</h2>
     <label>Boiler efficiency (%)<input id="eff" type="number" step="0.1"></label>
     <p class="hint">Use seasonal efficiency if you know it. A non-condensing boiler's EnergyGuide AFUE is a fair starting point; an oversized one does somewhat worse.</p>
+    <details id="tagdet"><summary>Read efficiency from my boiler's tag</summary>
+      <p class="hint">Photograph the yellow EnergyGuide label (it gives AFUE) or the rating plate (input and output Btu/h). Faded dot-matrix print reads best with the Claude photo reader, set up in the Profile card.</p>
+      <label>Tag photo<input id="tagfile" type="file" accept="image/*,.pdf" multiple></label>
+      <p class="hint" id="tagmsg"></p>
+      <div class="row">
+        <label>AFUE (%)<input id="tagafue" type="number" step="0.1"></label>
+        <label>Input Btu/h<input id="tagin" type="number" step="1000"></label>
+        <label>Output Btu/h<input id="tagout" type="number" step="1000"></label>
+      </div>
+      <div class="inline"><button class="ghost sm" id="useafue" type="button">Use AFUE</button><button class="ghost sm" id="useratio" type="button">Use output ÷ input</button></div>
+      <p class="hint">AFUE is the seasonal figure and is the better choice. Output ÷ input is the steady full-fire efficiency, usually a little above or near AFUE for an older non-condensing boiler.</p>
+    </details>
     <div class="row">
       <label>Design load (Btu/h)<input id="dload" type="number" step="100" placeholder="optional"></label>
       <label>At design temp (°F)<input id="dtemp" type="number" step="1"></label>
@@ -174,6 +210,11 @@ details[open]>summary{margin-bottom:8px}
     <p class="hint">Everything you enter is kept in this browser. Export a profile file to back it up or move it to your phone; import it on any device.</p>
     <div class="inline"><button class="ghost" id="exp" type="button">Export profile</button><label class="ghost" style="flex:0 0 auto"><span class="hint">Import profile</span><input id="imp" type="file" accept=".json,application/json"></label></div>
     <button class="ghost sm" id="reset" type="button">Reset to defaults</button>
+    <details><summary>Photo reader</summary>
+      <label>Read photos and PDFs with<select id="engine"><option value="device">This device (free, private)</option><option value="claude">Claude (more accurate, needs an Anthropic API key)</option></select></label>
+      <label>Anthropic API key<input id="akey" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
+      <p class="hint">On-device reading keeps everything in your browser. Claude reads faded or angled photos much better; the image goes to Anthropic's API under your own key, costing a cent or two per page. The key stays in this browser and is never put in exported profiles.</p>
+    </details>
     <p class="hint" id="profmsg"></p>
     <p class="hint" id="installhint"></p>
   </div>
@@ -243,12 +284,13 @@ th:first-child,td:first-child{text-align:left}th{font-size:13px;color:var(--mut)
     <ul>
       <li>Massachusetts rates: DOER/DPU "Guide to household heating costs," winter 2026–27.</li>
       <li>Heat pump data: NEEP cold-climate heat pump list; Vermont DPS 2017 ccASHP evaluation; ENERGY STAR 2019–20 Emerging Technology Award list (air-to-water); Fujitsu catalog.</li>
-      <li>Weather: Open-Meteo forecast and historical-forecast APIs. ZIP: Zippopotam.us. Utility hint: NREL utility rates API. State averages: EIA.</li>
+      <li>Bill and tag reading: Tesseract.js and PDF.js in your browser, or Claude with your own API key. Weather: Open-Meteo forecast and historical-forecast APIs. ZIP: Zippopotam.us. Utility hint: NREL utility rates API. State averages: EIA.</li>
     </ul>
   </div>
 </div></section>
 
 <script src="data.js"></script>
+<script src="reader.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

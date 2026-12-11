@@ -1,0 +1,127 @@
+// Bill reader: pulls per-unit charges ("1264 kWh X .18590", "13 Therms X 1.20080", or "0.08776 x 600 kWh")
+// out of bill text, from a PDF's text layer or from OCR of a photo/screenshot. Runs entirely in the browser.
+window.HSReader = (() => {
+  const TESS = 'https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js';
+  const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.4.299/build/pdf.min.mjs';
+  const PDFW = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.4.299/build/pdf.worker.min.mjs';
+  let tessP = null, pdfP = null, progressCb = null;
+  const loadScript = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('Could not load ' + src)); document.head.appendChild(s); });
+
+  async function ocr(source, onProgress) {
+    progressCb = onProgress;
+    if (!tessP) tessP = loadScript(TESS).then(() => window.Tesseract.createWorker('eng', 1, { logger: m => m.status === 'recognizing text' && progressCb && progressCb(m.progress) }));
+    const w = await tessP; const r = await w.recognize(source); return r.data.text;
+  }
+  async function pdfText(file, onProgress) {
+    if (!pdfP) pdfP = import(PDFJS).then(m => { m.GlobalWorkerOptions.workerSrc = PDFW; return m; });
+    const pdfjs = await pdfP, doc = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+    let out = '';
+    for (let p = 1; p <= doc.numPages; p++) {
+      const page = await doc.getPage(p), tc = await page.getTextContent(), lines = [];
+      for (const it of tc.items) {
+        if (!it.str || !it.str.trim()) continue;
+        const y = it.transform[5], x = it.transform[4];
+        let L = lines.find(l => Math.abs(l.y - y) < 2.5); if (!L) lines.push(L = { y, parts: [] }); L.parts.push({ x, s: it.str });
+      }
+      lines.sort((a, b) => b.y - a.y);
+      out += lines.map(l => l.parts.sort((a, b) => a.x - b.x).map(q => q.s).join(' ')).join('\n') + '\n';
+      if (out.replace(/\s/g, '').length < 200 * p) { // scanned page: render and OCR it
+        const vp = page.getViewport({ scale: 2.5 }), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
+        await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+        out += await ocr(c, onProgress) + '\n';
+      }
+    }
+    return out;
+  }
+  async function readFile(file, onProgress) {
+    if (/pdf$/i.test(file.type) || /\.pdf$/i.test(file.name)) return pdfText(file, onProgress);
+    if (/^image\//.test(file.type) || /\.(png|jpe?g|webp|heic)$/i.test(file.name)) return ocr(file, onProgress);
+    return file.text();
+  }
+
+  const UNIT = { kwh: 'kWh', therm: 'therm', therms: 'therm', ccf: 'ccf' };
+  const numTok = '-?\\$?\\s?-?\\d[\\d,]*\\.?\\d*|-?\\.\\d+';
+  // qty UNIT x rate [amount]   |   rate x qty UNIT [amount]
+  const RE1 = new RegExp(`(${numTok})\\s*(kwh|therms?|ccf)\\s*[x×*]\\s*(${numTok})(?:\\s+(-?\\$?\\s?-?[\\d,]*\\.\\d{2}))?`, 'i');
+  const RE2 = new RegExp(`(${numTok})\\s*[x×*]\\s*(${numTok})\\s*(kwh|therms?|ccf)(?:\\s+(-?\\$?\\s?-?[\\d,]*\\.\\d{2}))?`, 'i');
+  const clean = s => s.replace(/[$,\s]/g, '');
+  function label(pre) {
+    const w = pre.trim().split(/\s+/), keep = [];
+    for (let i = w.length - 1; i >= 0 && keep.length < 5; i--) {
+      if (!/^[A-Z][A-Za-z\-\/&']*$/.test(w[i]) && !/^(of|and|&|the|for)$/i.test(w[i])) break;
+      keep.unshift(w[i]);
+    }
+    while (keep.length && (/^(of|and|&|the|for)$/i.test(keep[0]) || /^(days|monthly|therm|use|contact|information|total|current|charges?)$/i.test(keep[0]) && keep.length > 2)) keep.shift();
+    return keep.join(' ') || 'Per-unit charge';
+  }
+  // OCR often drops the decimal point (".18590" -> "18590"). Recover it from the dollar amount when possible.
+  function fixRate(raw, qty, amt) {
+    const s = clean(raw), neg = s.startsWith('-'), d = s.replace('-', '');
+    if (d.includes('.')) return { r: +s, fixed: false };
+    const digits = +d;
+    if (isFinite(amt) && qty > 0) {
+      const want = Math.abs(amt) / qty; let best = null;
+      for (let k = 1; k <= 7; k++) { const v = digits / 10 ** k, e = Math.abs(v - want) / (want || 1); if (!best || e < best.e) best = { v, e }; }
+      if (best && best.e < 0.05) return { r: (neg ? -1 : 1) * best.v, fixed: true };
+    }
+    return { r: (neg ? -1 : 1) * digits / 10 ** d.length, fixed: true };
+  }
+  function parse(text) {
+    const lines = [];
+    for (const raw of text.split(/\n/)) {
+      const ln = raw.replace(/[|]/g, ' ').replace(/\s+/g, ' ');
+      let m = RE1.exec(ln), q, u, r, a, idx;
+      if (m) { q = m[1]; u = m[2]; r = m[3]; a = m[4]; idx = m.index; }
+      else if ((m = RE2.exec(ln))) { r = m[1]; q = m[2]; u = m[3]; a = m[4]; idx = m.index; }
+      else continue;
+      if (/factor/i.test(ln.slice(idx, idx + m[0].length + 12))) continue;
+      const qty = +clean(q), amt = a != null ? +clean(a) : NaN;
+      if (!(qty > 0)) continue;
+      const fr = fixRate(r, qty, amt);
+      if (!isFinite(fr.r) || Math.abs(fr.r) > 50) continue;
+      lines.push({ unit: UNIT[u.toLowerCase()], label: label(ln.slice(0, idx)), qty, rate: fr.r, amt, fixed: fr.fixed, use: true });
+    }
+    return dedup(lines);
+  }
+  // Same charge billed in two pieces (rate changed mid-period): keep the later, newer rate.
+  function dedup(lines) {
+    const seen = {};
+    lines.forEach((l, i) => { const k = l.unit + '|' + l.label.toLowerCase().split(' ').slice(-2).join(' '); if (seen[k] != null) { lines[seen[k]].use = false; lines[seen[k]].note = 'older rate, replaced'; } seen[k] = i; });
+    return lines;
+  }
+  function parseBoiler(text) {
+    const t = text.replace(/[@]/g, '0').replace(/[Oo](?=\d)|(?<=\d)[Oo]/g, '0');
+    const pct = [...t.matchAll(/(?:this model'?s? efficiency|afue|efficiency)[^\d\n]{0,25}(\d{2}(?:\.\d)?)\s*%/gi)].map(m => +m[1]).filter(v => v >= 50 && v <= 99);
+    const btu = re => { const m = t.match(re); if (!m) return NaN; const v = +m[1].replace(/[,\s]/g, ''); return v >= 10000 && v <= 1000000 ? v : NaN; };
+    return { afue: pct.length ? pct[0] : NaN, input: btu(/input[^\d\n]{0,10}([\d,\s]{5,9})\s*btu/i), output: btu(/output[^\d\n]{0,10}([\d,\s]{5,9})\s*btu/i) };
+  }
+  // Optional: Claude reads the photo or PDF (more accurate on dot-matrix tags and phone photos). Uses the viewer's own API key.
+  async function toBlock(file) {
+    if (/pdf$/i.test(file.type) || /\.pdf$/i.test(file.name)) {
+      const b = new Uint8Array(await file.arrayBuffer()); let s = ''; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode.apply(null, b.subarray(i, i + 32768));
+      return { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: btoa(s) } };
+    }
+    const bmp = await createImageBitmap(file), k = Math.min(1, 1568 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    return { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: c.toDataURL('image/jpeg', 0.9).split(',')[1] } };
+  }
+  const PROMPTS = {
+    bill: 'This is a utility bill. List every per-unit charge line (a quantity times a rate) for electricity (kWh) and gas (therms or ccf). Leave out fixed monthly customer charges, taxes and balances. If one charge is billed in two pieces at different rates, list both in the order shown. Reply with JSON only: {"lines":[{"unit":"kWh"|"therm"|"ccf","label":string,"qty":number,"rate":number,"amount":number|null}]}',
+    boiler: 'This is a boiler rating plate or EnergyGuide label. Reply with JSON only: {"afue":number|null,"input_btuh":number|null,"output_btuh":number|null,"manufacturer":string|null,"model":string|null}. afue is the efficiency percentage the EnergyGuide gives for this model, not the range of similar models. Use null for anything not shown.'
+  };
+  async function claude(file, kind, key) {
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+      body: JSON.stringify({ model: 'claude-sonnet-5-5', max_tokens: 2000, messages: [{ role: 'user', content: [await toBlock(file), { type: 'text', text: PROMPTS[kind] }] }] })
+    });
+    const j = await r.json(); if (!r.ok) throw new Error((j.error && j.error.message) || 'Claude request failed (' + r.status + ')');
+    const txt = j.content.map(c => c.text || '').join(''), a = txt.indexOf('{'), b = txt.lastIndexOf('}');
+    const o = JSON.parse(txt.slice(a, b + 1));
+    if (kind === 'boiler') return { afue: o.afue ?? NaN, input: o.input_btuh ?? NaN, output: o.output_btuh ?? NaN, model: [o.manufacturer, o.model].filter(Boolean).join(' ') };
+    const lines = (o.lines || []).map(l => ({ unit: /kwh/i.test(l.unit) ? 'kWh' : /ccf/i.test(l.unit) ? 'ccf' : 'therm', label: l.label || 'Per-unit charge', qty: +l.qty, rate: +l.rate, amt: l.amount == null ? NaN : +l.amount, fixed: false, use: true }));
+    return dedup(lines);
+  }
+  return { readFile, parse, parseBoiler, claude };
+})();
