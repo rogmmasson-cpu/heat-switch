@@ -41,6 +41,9 @@
     [/^indoor heat gains/i, 'Heat from people, lights and appliances, in Btu per hour. About 1,500 is typical for a family home.'],
     [/^wall construction/i, 'How the outside walls are built. 2x6 walls hold thicker insulation than 2x4, and foam board on the outside stops heat leaking through the wood studs. "Typical for the era" uses what was common when the house was built. The U-value in brackets is heat lost per square foot per °F; lower is better.'],
     [/^windows$/i, 'The kind of windows the house has. A single pane of glass loses about twice the heat of the same window with a storm window, and five to six times a new ENERGY STAR window. "Typical for the era" uses what was common when the house was built. The U-value in brackets is heat lost per square foot per °F; lower is better.'],
+    [/^adults$/i, 'Grown-ups living in the house. Each gives off about 230 Btu/h of body heat when awake and about 160 asleep, a little like a 60-watt heater.'],
+    [/^children$/i, 'Kids living in the house. A child gives off about three-quarters of an adult\'s body heat. Assumed at school 8 AM–3 PM on weekdays.'],
+    [/^adults working from home/i, 'Adults who are home during the workday. Others are assumed away 8 AM–5 PM on weekdays, so the house gets less body heat then.'],
     [/^heated floor area/i, 'Finished, heated floor space above ground, in square feet.']
   ];
   const find = t => { const s = t.replace(/\s+/g, ' ').trim(); if (!s || s.length > 60) return null; for (const [re, tip] of TIPS) if (re.test(s)) return tip; return null; };

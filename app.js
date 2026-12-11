@@ -6,7 +6,7 @@ const LS = {
   get(k, d) { try { const v = localStorage.getItem('hs2_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('hs2_' + k, JSON.stringify(v)); } catch (e) {} }
 };
-const FIELDS = ['zip','tman','eutil','gutil','hprate','eprice','gprice','model','c5','c17','c47','q5','q17','q47','cm5','cm17','cm47','qm5','qm17','qm47','derate','defrost','eff','dload','dtemp','tbal','tin','fitcut','tday','tnight','nfrom','nto','hstyle','hsqft','hwall','hwint','hera','hfound','huwall','huattic','huair','hwin','hgain'];
+const FIELDS = ['zip','tman','eutil','gutil','hprate','eprice','gprice','model','c5','c17','c47','q5','q17','q47','cm5','cm17','cm47','qm5','qm17','qm47','derate','defrost','eff','dload','dtemp','tbal','tin','fitcut','tday','tnight','nfrom','nto','hstyle','hsqft','hwall','hwint','hera','hfound','huwall','huattic','huair','hwin','hgain','occA','occC','occW'];
 const TP = [5, 17, 47];
 let S = { calendar: [], models: [], lat: null, lon: null, place: '', state: '' };
 let wx = null, emp = null, fitR = null;
@@ -137,6 +137,19 @@ function cop(T, I, L, RH) {
 }
 // Heat load from the house model. sh = indoor temperature change from the model's indoor temp (°F): it shifts the balance point 1:1.
 const loadAt = (T, I, sh = 0) => I.load > 0 && isFinite(I.tb) && I.tb > I.dt ? Math.max(0, I.load * (I.tb + sh - T) / (I.tb - I.dt)) : null;
+// Body heat from the people at home in a given hour (t = 'YYYY-MM-DDTHH...'), Btu/h.
+function occAt(t) {
+  const P = D.people, A = Math.max(0, num('occA') || 0), C = Math.max(0, num('occC') || 0), Wfh = Math.min(A, Math.max(0, num('occW') || 0));
+  if (!A && !C) return 0;
+  const hr = +t.slice(11, 13), dow = new Date(t.slice(0, 10) + 'T12:00').getDay(), wkend = dow === 0 || dow === 6, all = A + P.child * C;
+  if (hr >= 22 || hr < 6) return all * P.asleep;
+  if (wkend) return all * P.awake * P.weekendHome;
+  if (hr < 8 || hr >= 17) return all * P.awake;
+  if (hr < 15) return Wfh * P.awake;
+  return (Wfh + P.child * C) * P.awake;
+}
+// House load after body heat from the people at home that hour.
+const netLoad = (L, t) => L == null ? null : Math.max(0, L - occAt(t));
 const breakeven = (R, I) => R.E * 29.307 * I.eff / R.G;
 function crossover(R, I, RH) {
   const bk = breakeven(R, I); if (!isFinite(bk)) return null;
@@ -219,7 +232,7 @@ function render() {
   const man = num('tman'), live = wx && wx.current;
   const Tn = isFinite(man) ? man : live ? wx.current.temperature_2m : NaN;
   const RHn = live ? wx.current.relative_humidity_2m : NaN;
-  const L = loadAt(Tn, I), cN = cop(Tn, I, L, RHn), bk = breakeven(R, I);
+  const L = netLoad(loadAt(Tn, I), (wx && wx.current ? wx.current.time : ymd(new Date()) + 'T' + String(new Date().getHours()).padStart(2, '0'))), cN = cop(Tn, I, L, RHn), bk = breakeven(R, I);
   const gas = R.G / I.eff * 10, hpN = R.E * 293.07 / cN, useHP = cN >= bk, xo = crossover(R, I, RHn);
   const Q = capMax(Tn, I), short = L != null && Q != null && Q < L;
   $('call').className = 'call' + (isFinite(Tn) && isFinite(bk) && !useHP ? ' gas' : '');
@@ -251,7 +264,7 @@ function render() {
   table(I); draw(I, xo);
 }
 function hourCalc(h, I, sh = 0) {
-  const day = h.t.slice(0, 10), R = rateAt(day, I), L = loadAt(h.T, I, sh), c = cop(h.T, I, L, h.RH);
+  const day = h.t.slice(0, 10), R = rateAt(day, I), L = netLoad(loadAt(h.T, I, sh), h.t), c = cop(h.T, I, L, h.RH);
   const gas = R.G / I.eff * 10, hp = R.E * 293.07 / c, Q = capMax(h.T, I);
   return { day, R, L, c, gas, hp, useHP: hp <= gas, short: L != null && Q != null && Q < L };
 }
@@ -456,8 +469,9 @@ async function runFit() {
       if (!isFinite(T)) continue;
       const hp = sum(r.v, hpI), heat = hp * cop(T, I, null, NaN) * 3412;
       const ind = mainsI.length ? Math.max(0, sum(r.v, mainsI) - hp - sum(r.v, exI)) : 0;
-      const o = days[d] || (days[d] = { n: 0, hp: 0, heat: 0, gain: 0 });
+      const o = days[d] || (days[d] = { n: 0, hp: 0, heat: 0, gain: 0, occ: 0 });
       o.n++; o.hp += hp; o.heat += heat; o.gain += ind * gp * 3412;
+      o.occ += emp.daily ? Array.from({ length: 24 }, (_, k) => occAt(`${d}T${String(k).padStart(2, '0')}`)).reduce((a, b) => a + b, 0) : occAt(r.k);
     }
     const todayS = ymd(new Date());
     let pts = Object.entries(days).filter(([d, o]) => d < todayS && (emp.daily ? o.n === 1 : o.n === 24)).map(([d, o]) => {
@@ -475,18 +489,18 @@ async function runFit() {
     });
     const U = pts.filter(p => p.use);
     if (U.length < 5) throw new Error(`Only ${U.length} usable heating days. Use a longer or colder stretch of data.`);
-    const X = U.map(p => (tin - p.Te) * 24), Y = U.map(p => p.heat + p.gain);
+    const X = U.map(p => (tin - p.Te) * 24), Y = U.map(p => p.heat + p.gain + p.occ);
     const UA = X.reduce((a, x, i) => a + x * Y[i], 0) / X.reduce((a, x) => a + x * x, 0);
     const ym = Y.reduce((a, b) => a + b, 0) / Y.length;
     const r2 = 1 - Y.reduce((a, y, i) => a + (y - UA * X[i]) ** 2, 0) / Y.reduce((a, y) => a + (y - ym) ** 2, 0);
-    const gain = U.reduce((a, p) => a + p.gain, 0) / U.length / 24;
+    const gain = U.reduce((a, p) => a + p.gain, 0) / U.length / 24, occG = U.reduce((a, p) => a + p.occ, 0) / U.length / 24;
     const dt = isFinite(I.dt) ? I.dt : 9, bal = tin - gain / UA, dl = UA * (tin - dt) - gain;
     const minT = Math.min(...U.map(p => p.Te));
-    fitR = { UA, bal, dl, dt, r2, gain, n: U.length, skipped: pts.length - U.length, minT, pts, tin };
+    fitR = { UA, bal, dl, dt, r2, gain, occG, n: U.length, skipped: pts.length - U.length, minT, pts, tin };
     $('fitres').innerHTML = [[Math.round(UA) + ' Btu/h·°F', 'heat loss'], [Math.round(dl).toLocaleString() + ' Btu/h', `heat pump load at ${dt}°F`],
       [Math.round(bal) + '°F', 'balance point'], [r2.toFixed(2), `R², ${U.length} days`]]
       .map(x => `<div><b>${esc(x[0])}</b><span class="mut">${esc(x[1])}</span></div>`).join('');
-    $('fitmsg').textContent = `Used ${U.length} days. Skipped ${nWarm} with a low above ${cut}°F and ${nOff} with the heat pump barely running. Indoor gains averaged ${Math.round(gain).toLocaleString()} Btu/h. Coldest day in the data: ${Math.round(minT)}°F, so loads well below that are an extrapolation. Delivered heat uses the full-capacity COP curve with your field derate.`;
+    $('fitmsg').textContent = `Used ${U.length} days. Skipped ${nWarm} with a low above ${cut}°F and ${nOff} with the heat pump barely running. Indoor electric gains averaged ${Math.round(gain).toLocaleString()} Btu/h${occG ? `, people ${Math.round(occG).toLocaleString()} Btu/h (counted hour by hour, not in the balance point)` : ''}. Coldest day in the data: ${Math.round(minT)}°F, so loads well below that are an extrapolation. Delivered heat uses the full-capacity COP curve with your field derate.`;
     $('fitapply').hidden = false; drawFit(); estimate();
   } catch (err) { $('fitmsg').textContent = err.message; }
   $('fitgo').disabled = false;
@@ -495,7 +509,7 @@ function drawFit() {
   const s = $('fitsvg'), W = s.clientWidth, Hh = s.clientHeight; if (!W || !fitR) return;
   const P = fitR.pts, pl = 46, pr = 10, pt = 10, pb = 30, iw = W - pl - pr, ih = Hh - pt - pb;
   const lo = Math.min(0, Math.floor(Math.min(...P.map(p => p.Te)) / 10) * 10), hi = Math.ceil(fitR.tin / 10) * 10;
-  const line = T => Math.max(0, (fitR.UA * (fitR.tin - T) - fitR.gain) * 24 / 1000);
+  const line = T => Math.max(0, (fitR.UA * (fitR.tin - T) - fitR.gain - (fitR.occG || 0)) * 24 / 1000);
   const ymax = Math.ceil(Math.max(line(lo), ...P.map(p => p.heat / 1000)) / 100) * 100 || 100;
   const x = T => pl + (T - lo) / (hi - lo) * iw, y = v => pt + ih - v / ymax * ih;
   let g = '';
@@ -538,6 +552,17 @@ $('imp').onchange = async e => {
 };
 $('reset').onclick = () => { load(null); persist(); $('profmsg').textContent = 'Reset to defaults.'; render(); };
 
+function occSummary() {
+  const A = num('occA') || 0, C = num('occC') || 0;
+  if (!A && !C) { $('occmsg').textContent = 'People give off body heat, which lowers what the heating has to supply. Leave at 0 to ignore. After entering people, re-run the Emporia fit or the house estimate so they aren\'t counted twice.'; return; }
+  const now = new Date(), mon = new Date(now); mon.setDate(now.getDate() - ((now.getDay() + 6) % 7));
+  let tot = 0; for (let d = 0; d < 7; d++) { const dd = new Date(mon); dd.setDate(mon.getDate() + d); for (let h = 0; h < 24; h++) tot += occAt(`${ymd(dd)}T${String(h).padStart(2, '0')}`); }
+  const night = occAt(`${ymd(mon)}T02`), wkday = occAt(`${ymd(mon)}T11`), I = inputs(), UA = I.load > 0 ? I.load / (I.tb - I.dt) : NaN;
+  $('occmsg').textContent = `Body heat averages ${Math.round(tot / 168).toLocaleString()} Btu/h over a week: ${Math.round(night).toLocaleString()} at night, ${Math.round(wkday).toLocaleString()} at 11 AM on a weekday.` +
+    (isFinite(UA) ? ` On average that's like raising the outdoor temperature ${(tot / 168 / UA).toFixed(1)}°F for your house.` : '') + ' Re-run the Emporia fit or house estimate after changing these so people aren\'t counted twice.';
+}
+for (const id of ['occA', 'occC', 'occW']) $(id).addEventListener('input', occSummary);
+
 /* ---------- heat loss estimated from house details (simplified Manual J) ---------- */
 let estR = null;
 function estimate() {
@@ -563,7 +588,7 @@ function estimate() {
     parts.map(p => `<tr><td>${esc(p.n)}${p.note ? `<br><span class="mut" style="font-size:12px;white-space:normal">${esc(p.note)}</span>` : ''}</td><td>${p.n === 'Air leakage' ? '—' : Math.round(p.a).toLocaleString() + (p.perFt ? ' ft perimeter' : ' ft²')}</td><td>${p.n === 'Air leakage' ? '—' : p.u.toFixed(3)}</td><td>${Math.round(p.ua)}</td><td>${(p.ua / UA * 100).toFixed(0)}%</td></tr>`).join('') +
     `<tr><td><b>Total</b></td><td></td><td></td><td><b>${Math.round(UA)}</b></td><td>100%</td></tr></tbody>`;
   const fitTxt = fitR ? ` Your Emporia data measured ${Math.round(fitR.UA)} Btu/h·°F, so this estimate is ${Math.abs((UA / fitR.UA - 1) * 100).toFixed(0)}% ${UA > fitR.UA ? 'higher' : 'lower'}; trust the measurement.` : '';
-  $('estnote').textContent = `Footprint about ${Math.round(L)} × ${Math.round(W)} ft, ${Math.round(P)} ft of perimeter. U-values include framing; lower is better. Typical audited homes run about 12–19 Btu/h per ft² at 0°F; new code-built homes 10–12 at +8°F. Estimates like this usually come out 10–30% above measured heat loss, mostly from air leakage, which varies widely house to house; a blower-door test (free with a Mass Save assessment) pins it down.${fitTxt}`;
+  $('estnote').textContent = `Heating load and balance point leave out body heat; people at home are subtracted hour by hour. Footprint about ${Math.round(L)} × ${Math.round(W)} ft, ${Math.round(P)} ft of perimeter. U-values include framing; lower is better. Typical audited homes run about 12–19 Btu/h per ft² at 0°F; new code-built homes 10–12 at +8°F. Estimates like this usually come out 10–30% above measured heat loss, mostly from air leakage, which varies widely house to house; a blower-door test (free with a Mass Save assessment) pins it down.${fitTxt}`;
   $('estapply').hidden = false;
 }
 for (const id of ['hstyle', 'hsqft', 'hwall', 'hwint', 'hera', 'hfound', 'huwall', 'huattic', 'huair', 'hwin', 'hgain', 'tin', 'dtemp']) $(id).addEventListener(['hstyle', 'hwall', 'hwint', 'hera', 'hfound'].includes(id) || $(id).type === 'checkbox' ? 'change' : 'input', () => { persist(); estimate(); });
@@ -609,7 +634,7 @@ async function makeReport() {
     y += 10;
     // right now
     const man = num('tman'), Tn = isFinite(man) ? man : wx && wx.current ? wx.current.temperature_2m : NaN, RHn = wx && wx.current ? wx.current.relative_humidity_2m : NaN;
-    const Ln = loadAt(Tn, I), cN = cop(Tn, I, Ln, RHn), bk = breakeven(R0, I), xo = crossover(R0, I, RHn), nowHP = cN >= bk;
+    const Ln = netLoad(loadAt(Tn, I), (wx && wx.current ? wx.current.time : ymd(new Date()) + 'T' + String(new Date().getHours()).padStart(2, '0'))), cN = cop(Tn, I, Ln, RHn), bk = breakeven(R0, I), xo = crossover(R0, I, RHn), nowHP = cN >= bk;
     fill(nowHP ? 'hpb' : 'gasb'); doc.roundedRect(M, y, CW, 46, 6, 6, 'F');
     T('Right now', M + 12, y + 16, { s: 8, c: 'mut' });
     T(nowHP ? 'Run the heat pump' : 'Run the gas boiler', M + 12, y + 35, { s: 17, b: true, c: nowHP ? 'hp' : 'gas' });
@@ -753,7 +778,7 @@ async function pastHours(a, b) {
 function replay(H, I) { // today's rates for every hour
   const R = { E: I.E, G: I.G }, months = {}, o = { allGas: 0, allHP: 0, smart: 0, heat: 0, thermsGas: 0, kwhHP: 0, thermsBack: 0, smKwh: 0, smTherms: 0, gasHrs: 0, shortHrs: 0, heatHrs: 0, lo: 99, peak: 0, n: H.length };
   for (const h of H) {
-    const L = loadAt(h.T, I), c = cop(h.T, I, L, h.RH), gas = R.G / I.eff * 10, hp = R.E * 293.07 / c, Q = capMax(h.T, I);
+    const L = netLoad(loadAt(h.T, I), h.t), c = cop(h.T, I, L, h.RH), gas = R.G / I.eff * 10, hp = R.E * 293.07 / c, Q = capMax(h.T, I);
     const k = { R, L, c, gas, hp, useHP: hp <= gas, short: L != null && Q != null && Q < L };
     const x = hourCost(k, h, I), mk = h.t.slice(0, 7), M = months[mk] || (months[mk] = { allGas: 0, allHP: 0, smart: 0, heat: 0, tsum: 0, n: 0, gasHrs: 0 });
     M.tsum += h.T; M.n++; o.lo = Math.min(o.lo, h.T);
@@ -942,6 +967,7 @@ $('eiakey').value = LS.get('eia', '');
 load(LS.get('profile', null));
 render();
 estimate();
+occSummary();
 route();
 if ($('zip').value) lookup();
 }

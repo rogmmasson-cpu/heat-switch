@@ -264,6 +264,13 @@ details[open]>summary{margin-bottom:8px}
       <label>Balance point (°F)<input id="tbal" type="number" step="1"></label>
     </div>
     <p class="hint">With a heat load, the app prices the week in dollars, uses part-load COP, and flags hours the heat pump can't keep up. Fit these from your own data below.</p>
+    <p class="sub">People at home</p>
+    <div class="row">
+      <label>Adults<input id="occA" type="number" min="0" step="1"></label>
+      <label>Children<input id="occC" type="number" min="0" step="1"></label>
+      <label>Adults working from home<input id="occW" type="number" min="0" step="1"></label>
+    </div>
+    <p class="hint" id="occmsg">People give off body heat, which lowers what the heating has to supply. Leave at 0 to ignore. After entering people, re-run the Emporia fit or the house estimate so they aren't counted twice.</p>
   </div>
 
   <div class="card">
@@ -426,9 +433,9 @@ th:first-child,td:first-child{text-align:left}th{font-size:13px;color:var(--mut)
   </div>
 </div></section>
 
-<script src="data.js?v=20"></script>
-<script src="reader.js?v=20"></script>
-<script src="app.js?v=20"></script>
-<script src="tips.js?v=20"></script>
+<script src="data.js?v=21"></script>
+<script src="reader.js?v=21"></script>
+<script src="app.js?v=21"></script>
+<script src="tips.js?v=21"></script>
 </body>
 </html>

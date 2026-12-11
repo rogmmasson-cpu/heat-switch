@@ -90,11 +90,15 @@ window.HS_DATA = {
     victorian: { n: 'Victorian / complex', s: 2.2, h: 20, roof: 1.15, per: 1.18, N: 16 }
   },
   foundations: { bsmt: { n: 'Unheated basement', perFt2: 0.05 }, hbsmt: { n: 'Heated basement', perFt: 1.0, vol: 7 }, slab: { n: 'Slab on grade', perFt: 0.6 }, crawl: { n: 'Vented crawlspace', perFt2: 0.12 } },
+  // Body heat (sensible) per person, Btu/h. Awake: Manual J's 230 per person. Asleep: about 70% of that (metabolic rate drops in sleep).
+  // Children: 75% of an adult (ASHRAE occupant tables). Schedule: asleep 10 PM–6 AM; weekdays adults who work away are out 8 AM–5 PM,
+  // children are at school 8 AM–3 PM; weekends everyone is home 80% of waking hours.
+  people: { awake: 230, asleep: 160, child: 0.75, weekendHome: 0.8 },
   // Public defaults. A household profile (JSON) overrides these.
   defaults: {
     zip:'', tman:'', eutil:'ma-es-e', gutil:'nstar', hprate:true, eprice:'', gprice:'',
     model:'fuj-24', c5:'', c17:'', c47:'', q5:'', q17:'', q47:'', cm5:'', cm17:'', cm47:'', qm5:'', qm17:'', qm47:'',
-    derate:0, defrost:8, eff:85, dload:'', dtemp:9, tbal:62, tin:68, fitcut:50, tday:'', tnight:'', nfrom:22, nto:6, hstyle:'cape', hsqft:'', hwall:'era', hwint:'era', hera:'1940', hfound:'bsmt', huwall:false, huattic:false, huwin:false, huair:false, hwin:15, hgain:1500,
+    derate:0, defrost:8, eff:85, dload:'', dtemp:9, tbal:62, tin:68, fitcut:50, tday:'', tnight:'', nfrom:22, nto:6, hstyle:'cape', hsqft:'', hwall:'era', hwint:'era', hera:'1940', hfound:'bsmt', huwall:false, huattic:false, huwin:false, huair:false, hwin:15, hgain:1500, occA:0, occC:0, occW:0,
     calendar:[], models:[]
   }
 };
