@@ -243,7 +243,7 @@ function render() {
   if (!(R.G >= 0.5 && R.G <= 6)) warn.push(`gas rate $${R.G}/therm looks wrong (expected about $1–4)`);
   if (!(I.eff >= 0.5 && I.eff <= 0.99)) warn.push(`boiler efficiency ${(I.eff * 100).toFixed(1)}% looks wrong (expected 50–99%)`);
   if (isFinite(man)) warn.push(`using your typed outdoor temperature of ${man}°F, not live weather`);
-  $('kv').innerHTML = rows.map(r => r[0] === 'COP source' ? `<b class="wrap">COP source: ${esc(r[1])}</b>` : `<span>${esc(r[0])}</span><b>${esc(r[1])}</b>`).join('');
+  $('kv').innerHTML = rows.map(r => r[0] === 'COP source' ? `<b class="wrap">COP source: ${esc(r[1])}</b>` : r[0] === 'Rates used' ? `<span>${esc(r[0])}</span><b class="rt">${esc(r[1])}</b>` : `<span>${esc(r[0])}</span><b>${esc(r[1])}</b>`).join('');
   $('callwarn').hidden = !warn.length; $('callwarn').textContent = warn.length ? 'Check: ' + warn.join('; ') + '.' : '';
   table(I); draw(I, xo);
 }
