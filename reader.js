@@ -117,20 +117,38 @@ window.HSReader = (() => {
     const lines = parse(text), out = [];
     const units = [...new Set(lines.map(l => l.unit))];
     if (!units.length) { if (/kwh/i.test(t)) units.push('kWh'); else if (/therm/i.test(t)) units.push('therm'); }
-    const totRe = /total\s+(current\s+charges|cost\s+of\s+(electricity|gas)|charges\s+for\s+(electricity|gas)|(electric(?:ity)?|gas)\s+charges|amount\s+due)[^$\d\n]{0,12}(\$?\s*-?[\d,]*\.?\d+)/gi;
-    const cands = [...t.matchAll(totRe)].map(m => ({ kind: m[1].toLowerCase(), fuel: (m[2] || m[3] || m[4] || '').toLowerCase(), raw: m[5], dec: /\.\d{2}\s*$/.test(m[5]), v: money(m[5]) })).filter(c => isFinite(c.v) && c.v > 0);
+    // Find "total" style labels and the first dollar amount after them (same line, or the next two lines).
+    const LBL = /(total\s+(?:current\s+charges|cost\s+of\s+(electricity|gas)|charges\s+for\s+(electricity|gas)|(electric(?:ity)?|gas)\s+(?:charges|cost)|new\s+charges|charges|amount\s+due|due)|amount\s+due|current\s+charges|new\s+charges|balance\s+due)/i;
+    const tl = t.split('\n'), cands = [];
+    tl.forEach((ln, i) => {
+      const m = ln.match(LBL); if (!m) return;
+      const after = [ln.slice(m.index + m[0].length), tl[i + 1] || '', tl[i + 2] || ''];
+      for (let k = 0; k < after.length; k++) {
+        const mm = after[k].match(/\$\s*-?[\d,]*\.?\d+|(?<![\d.])-?\d[\d,]*\.\d{2}(?![\d])/);
+        if (mm) {
+          const raw = mm[0], kind = m[1].toLowerCase(), fuel = (m[2] || m[3] || m[4] || '').toLowerCase();
+          const score = (/cost of|charges for|electric|gas/.test(kind) ? 4 : /current charges|new charges/.test(kind) ? 3 : /total/.test(kind) ? 2 : 1) - k * 0.5;
+          cands.push({ kind, fuel, raw, dec: /\.\d{2}\s*$/.test(raw), v: money(raw), score });
+          break;
+        }
+      }
+    });
+    cands.splice(0, cands.length, ...cands.filter(c => isFinite(c.v) && c.v > 0));
     const custM = t.match(/customer\s+charge[^$\d\n]{0,12}\$?\s*([\d,]*\.\d{2})/i), cust = custM ? +clean(custM[1]) : NaN;
     for (const u of units) {
       const fuel = u === 'kWh' ? 'elec' : 'gas';
       let pool = cands.filter(c => c.fuel && (c.fuel.startsWith(fuel === 'elec' ? 'elec' : 'gas')));
       if (!pool.length && units.length === 1) pool = cands.filter(c => !/amount due/.test(c.kind)).concat(cands.filter(c => /amount due/.test(c.kind)));
       if (pool.some(c => c.dec)) pool = pool.filter(c => c.dec);
-      const freq = {}; pool.forEach(c => freq[c.v] = (freq[c.v] || 0) + 1);
-      const total = pool.length ? +Object.entries(freq).sort((a, b) => b[1] - a[1])[0][0] : NaN;
+      const sc = {}; pool.forEach(c => sc[c.v] = (sc[c.v] || 0) + c.score);
+      let total = pool.length ? +Object.entries(sc).sort((a, b) => b[1] - a[1])[0][0] : NaN, how = 'read from the bill';
       const qf = {}; lines.filter(l => l.unit === u).forEach(l => qf[l.qty] = (qf[l.qty] || 0) + 1);
       let usage = Object.keys(qf).length ? +Object.entries(qf).sort((a, b) => b[1] - a[1] || b[0] - a[0])[0][0] : NaN;
       if (!isFinite(usage)) { const m = t.match(new RegExp('([\\d,]+(?:\\.\\d+)?)\\s*' + (u === 'kWh' ? 'kwh' : 'therms?') + '\\s*(?:billed\\s+)?usage', 'i')); if (m) usage = +clean(m[1]); }
-      out.push({ unit: u, total, usage, cust: units.length === 1 ? cust : NaN });
+      const ul = lines.filter(l => l.unit === u && l.use);
+      const rebuilt = ul.length ? ul.reduce((a, l) => a + l.qty * l.rate, 0) + (isFinite(cust) ? cust : 0) : NaN;
+      if (!isFinite(total) && isFinite(rebuilt)) { total = Math.round(rebuilt * 100) / 100; how = 'rebuilt from the line charges'; }
+      out.push({ unit: u, total, usage, cust: units.length === 1 ? cust : NaN, how });
     }
     return out;
   }

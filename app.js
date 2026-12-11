@@ -462,7 +462,7 @@ function drawBills() {
     const per = b.unit === 'kWh' ? 'kWh' : b.unit, conv = b.unit === 'ccf' ? 1.037 : 1;
     const avg = b.total / b.usage / conv, marg = (b.total - (b.cust || 0)) / b.usage / conv;
     const ok = isFinite(avg) && b.usage > 0, which = b.unit === 'kWh' ? 'E' : 'G', unitLbl = b.unit === 'kWh' ? '/kWh' : '/therm';
-    return `<div class="bill"><h3>${b.unit === 'kWh' ? 'Electric' : 'Gas'} <span class="mut">· ${esc(b.src)}</span></h3>
+    return `<div class="bill"><h3>${b.unit === 'kWh' ? 'Electric' : 'Gas'} <span class="mut">· ${esc(b.src)}</span></h3>${b.how && b.how !== 'read from the bill' ? `<p class="hint">Total ${esc(b.how)}; check it against the bill.</p>` : !isFinite(b.total) ? '<p class="hint">Couldn\'t find the total charges; type it in from the bill.</p>' : ''}
       <div class="row">
         <label>Total charges ($)<input type="number" step="0.01" data-b="${i}" data-k="total" value="${v(b.total)}"></label>
         <label>Usage (${esc(per)})<input type="number" step="0.01" data-b="${i}" data-k="usage" value="${v(b.usage)}"></label>
