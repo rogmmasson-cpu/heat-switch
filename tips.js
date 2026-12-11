@@ -28,7 +28,7 @@
     [/btu\/h·ft²/i, 'Heating load per square foot of floor at the design temperature: a quick way to compare houses. Older homes often run 15–25; new code-built homes about 10–12.'],
     [/^u-value$/i, 'How easily heat passes through a part of the house (Btu per hour, per square foot, per °F). Lower is better; it is 1 divided by the R-value.'],
     [/^air leakage/i, 'Heat carried out by outside air leaking in through gaps. ACH50 is the blower-door test result: how many times an hour the house\'s air is replaced when a fan pulls it to a set pressure.'],
-    [/^(switching hour by hour|smart switching|switching)$/i, 'Using whichever system is cheaper each hour: the heat pump when it is warmer than the crossover temperature, the gas boiler when it is colder.'],
+    [/^(switching hour by hour|smart switching|switching|weekly heating cost, with smart switching)$/i, 'Using whichever system is cheaper each hour: the heat pump when it is warmer than the crossover temperature, the gas boiler when it is colder.'],
     [/^gas boiler only$|^gas only$/i, 'The cost if the gas boiler did all the heating.'],
     [/^heat pump only$|^hp only$/i, 'The cost if the heat pump did all the heating, with the boiler only covering hours when the heat pump can\'t keep up.'],
     [/^total charges/i, 'Your bill\'s total current charges for that fuel, not including any past balance.'],

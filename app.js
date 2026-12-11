@@ -283,7 +283,7 @@ function table(I) {
     return `<tr><td>${dt.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</td><td>${Math.round(D2.lo)}° / ${Math.round(D2.hi)}°</td><td>${D2.hp}</td><td>${D2.g}</td><td>${hasL ? usd(D2.smart) : ''}</td><td>${hasL ? usd(D2.allGas) : ''}</td><td>${(D2.R.E * 100).toFixed(1)}¢ · $${D2.R.G.toFixed(2)}</td></tr>`;
   }).join('') || `<tr><td colspan="7" class="mut">The forecast appears here once live weather loads.</td></tr>`;
   const s = [[nh + ng ? Math.round(nh / (nh + ng) * 100) + '%' : '—', 'of hours the heat pump is cheaper']];
-  if (hasL) s.push([usd(W.smart), 'week, switching smart']);
+  if (hasL) s.push([usd(W.smart), 'Weekly Heating Cost, with Smart Switching']);
   $('sum').innerHTML = s.map(x => `<div><b>${esc(x[0])}</b><span class="mut">${esc(x[1])}</span></div>`).join('');
   $('shortlg').hidden = !anyShort;
   week(I, W, days, hasL, H.length);
