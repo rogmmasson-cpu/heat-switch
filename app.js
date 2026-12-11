@@ -229,12 +229,20 @@ function render() {
   if (short) rows.push(['⚠ Heat pump max', Math.round(Q).toLocaleString() + ' Btu/h, needs boiler help']);
   rows.push(['Rates used', `$${isFinite(R.E) ? R.E.toFixed(4) : '—'}/kWh · $${isFinite(R.G) ? R.G.toFixed(3) : '—'}/therm${R.E !== I.E || R.G !== I.G ? ' (calendar)' : ''}`]);
   rows.push(['Boiler efficiency', isFinite(I.eff) ? (I.eff * 100).toFixed(1) + '%' : '—']);
+  if (isFinite(Tn)) {
+    const base = curve(Tn, I.c), fr = frost(Tn, RHn, I), mdl = allModels().find(m => m.id === $('model').value);
+    const parts = [`${mdl ? mdl.n.split(' (')[0] : 'Custom'}: COP ${I.c.map(x => isFinite(x) ? x : '–').join(' / ')} at 5/17/47°F → ${f2(base)} at ${Math.round(Tn)}°F`];
+    if (isFinite(cN) && isFinite(base) && Math.abs(cN - base * fr * (1 - I.der)) > 0.005) parts.push(`part-load → ${f2(cN / (fr * (1 - I.der)))}`);
+    if (fr < 0.999) parts.push(`defrost −${((1 - fr) * 100).toFixed(1)}%`);
+    if (I.der > 0) parts.push(`field derate −${(I.der * 100).toFixed(0)}%`);
+    rows.push(['COP source', parts.join(', ')]);
+  }
   const warn = [];
   if (!(R.E >= 0.05 && R.E <= 0.8)) warn.push(`electric rate $${R.E}/kWh looks wrong (expected about $0.10–0.50)`);
   if (!(R.G >= 0.5 && R.G <= 6)) warn.push(`gas rate $${R.G}/therm looks wrong (expected about $1–4)`);
   if (!(I.eff >= 0.5 && I.eff <= 0.99)) warn.push(`boiler efficiency ${(I.eff * 100).toFixed(1)}% looks wrong (expected 50–99%)`);
   if (isFinite(man)) warn.push(`using your typed outdoor temperature of ${man}°F, not live weather`);
-  $('kv').innerHTML = rows.map(r => `<span>${esc(r[0])}</span><b>${esc(r[1])}</b>`).join('');
+  $('kv').innerHTML = rows.map(r => r[0] === 'COP source' ? `<b class="wrap">COP source: ${esc(r[1])}</b>` : `<span>${esc(r[0])}</span><b>${esc(r[1])}</b>`).join('');
   $('callwarn').hidden = !warn.length; $('callwarn').textContent = warn.length ? 'Check: ' + warn.join('; ') + '.' : '';
   table(I); draw(I, xo);
 }
