@@ -1,9 +1,16 @@
 // Bill reader: pulls per-unit charges ("1264 kWh X .18590", "13 Therms X 1.20080", or "0.08776 x 600 kWh")
 // out of bill text, from a PDF's text layer or from OCR of a photo/screenshot. Runs entirely in the browser.
+// Safari can't iterate a ReadableStream with for-await, which PDF.js relies on for text extraction. Add it.
+if (typeof ReadableStream !== 'undefined' && !ReadableStream.prototype[Symbol.asyncIterator]) {
+  ReadableStream.prototype[Symbol.asyncIterator] = async function* () {
+    const r = this.getReader();
+    try { for (;;) { const { done, value } = await r.read(); if (done) return; yield value; } } finally { r.releaseLock(); }
+  };
+}
 window.HSReader = (() => {
   const TESS = 'https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js';
-  const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.4.299/build/pdf.min.mjs';
-  const PDFW = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.4.299/build/pdf.worker.min.mjs';
+  const PDFJS = new URL('vendor/pdfjs/pdf.min.mjs', document.baseURI).href; // PDF.js 6.4.299 legacy build, served from this site
+  const PDFW = new URL('vendor/pdfjs/pdf.worker.min.mjs', document.baseURI).href;
   let tessP = null, pdfP = null, progressCb = null;
   const loadScript = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('Could not load ' + src)); document.head.appendChild(s); });
 
@@ -14,7 +21,13 @@ window.HSReader = (() => {
   }
   async function pdfText(file, onProgress) {
     if (!pdfP) pdfP = import(PDFJS).then(m => { m.GlobalWorkerOptions.workerSrc = PDFW; return m; });
-    const pdfjs = await pdfP, doc = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+    let pdfjs, doc;
+    try { pdfjs = await pdfP; } catch (e) { pdfP = null; throw new Error('The PDF reader could not load (' + (e.message || e) + '). Check your connection and try again, or upload a screenshot of the bill.'); }
+    try { doc = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise; }
+    catch (e) {
+      if (e && e.name === 'PasswordException') throw new Error('This PDF is password-protected. Open it, take a screenshot of the charges, and upload that instead.');
+      throw new Error('Could not open ' + file.name + ' as a PDF (' + (e.message || e) + ').');
+    }
     let out = '';
     for (let p = 1; p <= doc.numPages; p++) {
       const page = await doc.getPage(p), tc = await page.getTextContent(), lines = [];

@@ -449,9 +449,13 @@ $('billgo').onclick = async () => {
   if (!files.length && !pasted) { $('billmsg').textContent = 'Choose a bill file or paste the bill text.'; return; }
   $('billgo').disabled = true; billLines = [];
   try {
-    for (const f of files) { const r = await readAny(f, 'bill', $('billmsg')); billLines.push(...(r.claude || R.parse(r.text)).map(l => ({ ...l, src: f.name }))); }
+    const errs = [];
+    for (const f of files) {
+      try { const r = await readAny(f, 'bill', $('billmsg')); const got = (r.claude || R.parse(r.text)).map(l => ({ ...l, src: f.name })); if (!got.length) errs.push(`${f.name}: no per-unit lines found`); billLines.push(...got); }
+      catch (e) { errs.push(`${f.name}: ${e.message}`); }
+    }
     if (pasted) billLines.push(...R.parse(pasted).map(l => ({ ...l, src: 'pasted text' })));
-    $('billmsg').textContent = billLines.length ? `Found ${billLines.length} per-unit lines. Rates marked * had a lost decimal point restored from the dollar amount; check them.` : 'No per-unit lines found. Try a clearer image, the PDF, or the Claude photo reader.';
+    $('billmsg').textContent = (billLines.length ? `Found ${billLines.length} per-unit lines. Rates marked * had a lost decimal point restored from the dollar amount; check them.` : 'No per-unit lines found. Try a clearer image, the PDF, or the Claude photo reader.') + (errs.length ? ' Problems: ' + errs.join('; ') : '');
   } catch (e) { $('billmsg').textContent = e.message; }
   $('billgo').disabled = false; drawBills();
 };
