@@ -6,7 +6,7 @@ const LS = {
   get(k, d) { try { const v = localStorage.getItem('hs2_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('hs2_' + k, JSON.stringify(v)); } catch (e) {} }
 };
-const FIELDS = ['zip','tman','eutil','gutil','hprate','eprice','gprice','model','c5','c17','c47','q5','q17','q47','cm5','cm17','cm47','qm5','qm17','qm47','derate','defrost','eff','dload','dtemp','tbal','tin','fitcut'];
+const FIELDS = ['zip','tman','eutil','gutil','hprate','eprice','gprice','model','c5','c17','c47','q5','q17','q47','cm5','cm17','cm47','qm5','qm17','qm47','derate','defrost','eff','dload','dtemp','tbal','tin','fitcut','tday','tnight','nfrom','nto'];
 const TP = [5, 17, 47];
 let S = { calendar: [], models: [], lat: null, lon: null, place: '', state: '' };
 let wx = null, emp = null, fitR = null;
@@ -132,7 +132,8 @@ function cop(T, I, L, RH) {
   }
   return Math.max(1, c * frost(T, RH, I) * (1 - I.der));
 }
-const loadAt = (T, I) => I.load > 0 && isFinite(I.tb) && I.tb > I.dt ? Math.max(0, I.load * (I.tb - T) / (I.tb - I.dt)) : null;
+// Heat load from the house model. sh = indoor temperature change from the model's indoor temp (°F): it shifts the balance point 1:1.
+const loadAt = (T, I, sh = 0) => I.load > 0 && isFinite(I.tb) && I.tb > I.dt ? Math.max(0, I.load * (I.tb + sh - T) / (I.tb - I.dt)) : null;
 const breakeven = (R, I) => R.E * 29.307 * I.eff / R.G;
 function crossover(R, I, RH) {
   const bk = breakeven(R, I); if (!isFinite(bk)) return null;
@@ -246,8 +247,8 @@ function render() {
   $('callwarn').hidden = !warn.length; $('callwarn').textContent = warn.length ? 'Check: ' + warn.join('; ') + '.' : '';
   table(I); draw(I, xo);
 }
-function hourCalc(h, I) {
-  const day = h.t.slice(0, 10), R = rateAt(day, I), L = loadAt(h.T, I), c = cop(h.T, I, L, h.RH);
+function hourCalc(h, I, sh = 0) {
+  const day = h.t.slice(0, 10), R = rateAt(day, I), L = loadAt(h.T, I, sh), c = cop(h.T, I, L, h.RH);
   const gas = R.G / I.eff * 10, hp = R.E * 293.07 / c, Q = capMax(h.T, I);
   return { day, R, L, c, gas, hp, useHP: hp <= gas, short: L != null && Q != null && Q < L };
 }
@@ -311,6 +312,37 @@ function week(I, W, days, hasL, nHours) {
     `Rates follow the rate calendar for each day. Switching hour by hour saves ${usd(save)} vs. gas only and ${usd(saveHP)} vs. heat pump only. ` +
     (W.thermsBack > 0.05 ? 'Some hours exceed the heat pump\'s capacity; the boiler covers the rest in the heat-pump-only case. ' : '') +
     'Customer charges are not included.';
+  plan(I);
+}
+// Indoor temperature plan: reprice the week with an hourly setpoint, against holding the model's indoor temp.
+function scenario(I, shFn) {
+  const o = { smart: 0, allGas: 0, allHP: 0, kwh: 0, therms: 0, heat: 0 };
+  for (const h of hours()) {
+    const k = hourCalc(h, I, shFn(h)), c = hourCost(k, h, I); if (!c) continue;
+    o.smart += c.smart; o.allGas += c.allGas; o.allHP += c.allHP; o.kwh += c.smKwh; o.therms += c.smTherms; o.heat += c.heat;
+  }
+  return o;
+}
+function plan(I) {
+  const base = isFinite(I.tin) ? I.tin : 68;
+  $('planbase').textContent = `${base}°F`;
+  const day = isFinite(num('tday')) ? num('tday') : base, night = isFinite(num('tnight')) ? num('tnight') : day;
+  const nf = isFinite(num('nfrom')) ? num('nfrom') : 22, nt = isFinite(num('nto')) ? num('nto') : 6;
+  const isNight = hr => nf > nt ? (hr >= nf || hr < nt) : (hr >= nf && hr < nt);
+  const setAt = h => isNight(+h.t.slice(11, 13)) ? night : day;
+  if (!(I.load > 0) || !hours().length) { $('planout').innerHTML = '<p class="hint">Needs the forecast and a heat load (fit from Emporia data or entered in "Boiler and house").</p>'; return; }
+  const B = scenario(I, () => 0), P = scenario(I, h => setAt(h) - base);
+  const m1 = scenario(I, () => -1), p1 = scenario(I, () => 1);
+  const nN = hours().filter(h => isNight(+h.t.slice(11, 13))).length, avgSet = hours().reduce((a, h) => a + setAt(h), 0) / hours().length;
+  const pct = (a, b) => { if (!b) return '—'; const v = (a - b) / b * 100; return (v < 0 ? '−' : v > 0 ? '+' : '') + Math.abs(v).toFixed(1) + '%'; }, sign = x => (x > 0 ? '+' : x < 0 ? '−' : '') + '$' + Math.abs(x).toFixed(2);
+  const row = (n, o, ref) => `<tr><td>${esc(n)}</td><td>${usd(o.smart)}</td><td>${usd(o.allGas)}</td><td>${usd(o.allHP)}</td><td>${Math.round(o.kwh)} kWh · ${o.therms.toFixed(1)} th</td><td>${ref ? sign(o.smart - ref.smart) + ' (' + pct(o.smart, ref.smart) + ')' : '—'}</td></tr>`;
+  $('planout').innerHTML = `<div class="scroll"><table class="stack"><thead><tr><th>Setting</th><th>Smart switching</th><th>Gas only</th><th>Heat pump only</th><th>Energy (smart)</th><th>vs. steady ${base}°F</th></tr></thead><tbody>
+    ${row(`Steady ${base}°F`, B)}
+    ${row(day === night ? `Your plan: ${day}°F all day` : `Your plan: ${day}°F day, ${night}°F night (${nN} night hours)`, P, B)}
+    ${row(`Steady ${base - 1}°F`, m1, B)}${row(`Steady ${base + 1}°F`, p1, B)}
+  </tbody></table></div>
+  <p class="wknote">Each 1°F lower all week saves about <b>${usd(B.smart - m1.smart)}</b> (${((B.smart - m1.smart) / B.smart * 100).toFixed(1)}%); each 1°F higher costs about <b>${usd(p1.smart - B.smart)}</b>. Your plan averages ${avgSet.toFixed(1)}°F. ` +
+  `The house model's heat loss (${Math.round(I.load / (I.tb - I.dt))} Btu/h per °F) sets how much each degree is worth. It treats every hour as steady, so it slightly overstates savings from short night setbacks: the house cools off gradually and the heat pump works harder to recover in the morning, at lower efficiency.</p>`;
 }
 function draw(I, xo) {
   const s = $('svg'), W = s.clientWidth, Hh = s.clientHeight; if (!W) return;
