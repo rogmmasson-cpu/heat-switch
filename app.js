@@ -466,8 +466,8 @@ async function runFit() {
     let nWarm = 0, nOff = 0;
     pts.forEach(p => {
       p.use = false;
-      if (isFinite(p.lo) && p.lo > cut || p.Te >= tin - 8) nWarm++;
-      else if (p.hp / (tin - p.Te) < 0.25 * med) nOff++;
+      if (isFinite(p.lo) && p.lo > cut || p.Te >= tin - 8) { nWarm++; p.why = 'warm'; }
+      else if (p.hp / (tin - p.Te) < 0.25 * med) { nOff++; p.why = 'off'; }
       else p.use = true;
     });
     const U = pts.filter(p => p.use);
@@ -499,9 +499,19 @@ function drawFit() {
   for (let v = 0; v <= ymax; v += ymax > 400 ? 100 : 50) g += `<line x1="${pl}" x2="${W - pr}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${pl - 6}" y="${y(v) + 4}" text-anchor="end" font-size="12" fill="var(--mut)">${v}</text>`;
   for (let T = lo; T <= hi; T += 10) g += `<text x="${x(T)}" y="${Hh - 10}" text-anchor="middle" font-size="12" fill="var(--mut)">${T}°</text>`;
   g += `<polyline fill="none" stroke="var(--ink)" stroke-width="1.6" points="${[lo, fitR.bal, hi].map(T => x(T).toFixed(1) + ',' + y(line(T)).toFixed(1)).join(' ')}"/>`;
-  P.forEach(p => g += `<circle cx="${x(p.Te).toFixed(1)}" cy="${y(p.heat / 1000).toFixed(1)}" r="4" fill="${p.use ? 'var(--hp)' : 'var(--line)'}"/>`);
+  P.forEach(p => {
+    const cx = x(p.Te).toFixed(1), cy = y(p.heat / 1000).toFixed(1);
+    g += p.use ? `<circle cx="${cx}" cy="${cy}" r="4" fill="var(--hp)"/>`
+      : p.why === 'off' ? `<circle cx="${cx}" cy="${cy}" r="4" fill="none" stroke="var(--gas)" stroke-width="1.6"/>`
+      : `<circle cx="${cx}" cy="${cy}" r="4" fill="var(--mut)" opacity=".45"/>`;
+  });
   g += `<text x="${pl + 4}" y="${pt + 12}" font-size="12" fill="var(--mut)">kBtu/day from heat pump</text>`;
   s.innerHTML = g;
+  const cut = isFinite(num('fitcut')) ? num('fitcut') : 50;
+  $('fitkey').innerHTML = `<span><svg width="12" height="12"><circle cx="6" cy="6" r="4.5" fill="var(--hp)"/></svg>Used in the fit</span>` +
+    `<span><svg width="12" height="12"><circle cx="6" cy="6" r="4.5" fill="var(--mut)" opacity=".45"/></svg>Skipped: low above ${cut}°F, or too warm to need heat</span>` +
+    `<span><svg width="12" height="12"><circle cx="6" cy="6" r="4.2" fill="none" stroke="var(--gas)" stroke-width="1.6"/></svg>Skipped: heat pump barely ran (off or away)</span>` +
+    `<span><svg width="18" height="12"><line x1="0" y1="6" x2="18" y2="6" stroke="var(--ink)" stroke-width="1.6"/></svg>Fitted heat loss (heat pump's share after indoor gains)</span><span>Across: outdoor °F, 70% that day + 30% the day before</span>`;
 }
 $('fitgo').onclick = runFit;
 $('fitcut').addEventListener('change', () => { if (fitR) runFit(); });

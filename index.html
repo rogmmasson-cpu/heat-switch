@@ -51,7 +51,7 @@ input,select,button{font:inherit;font-size:16px;color:var(--ink)}
 .kv b{font-weight:600;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 .kv b.wrap{white-space:normal;font-weight:500;font-size:13px;grid-column:1/-1;text-align:left;color:var(--mut)}
 .chartbox{border:1px solid var(--line);border-radius:14px;padding:14px 14px 8px}
-.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--mut);margin-top:6px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--mut);margin-top:6px}.legend svg{vertical-align:-1px;margin-right:5px}
 .sw{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:5px}
 .note{font-size:14px;color:var(--warn);margin-top:8px}
 #tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;padding:6px 8px;border-radius:6px;display:none;white-space:nowrap;z-index:2}
@@ -299,6 +299,7 @@ details[open]>summary{margin-bottom:8px}
       <div>
         <div class="res" id="fitres"></div>
         <div class="fig" id="fitfig"><svg id="fitsvg" role="img" aria-label="Daily heat delivered against outdoor temperature, with fitted heat-loss line"></svg></div>
+        <div class="legend" id="fitkey"></div>
         <button class="ghost" id="fitapply" type="button" hidden>Use these results in the calculator</button>
       </div>
     </div>
@@ -336,8 +337,8 @@ th:first-child,td:first-child{text-align:left}th{font-size:13px;color:var(--mut)
   </div>
 </div></section>
 
-<script src="data.js?v=11"></script>
-<script src="reader.js?v=11"></script>
-<script src="app.js?v=11"></script>
+<script src="data.js?v=12"></script>
+<script src="reader.js?v=12"></script>
+<script src="app.js?v=12"></script>
 </body>
 </html>
