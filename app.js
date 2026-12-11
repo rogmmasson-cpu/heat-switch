@@ -439,50 +439,47 @@ async function readAny(file, kind, msgEl) {
   msgEl.textContent = `Reading ${file.name}…`;
   return { text: await R.readFile(file, p => msgEl.textContent = `Reading ${file.name}… ${Math.round(p * 100)}%`) };
 }
-let billLines = [];
+let bills = [];
 const billPicked = () => ['billphotos', 'billcam', 'billfiles'].flatMap(id => [...$(id).files]);
 for (const id of ['billphotos', 'billcam', 'billfiles']) $(id).addEventListener('change', () => {
   const f = billPicked(); $('billpicked').textContent = f.length ? `Selected: ${f.map(x => x.name).join(', ')}` : '';
 });
 $('billgo').onclick = async () => {
   const files = billPicked(), pasted = $('billtext').value.trim();
-  if (!files.length && !pasted) { $('billmsg').textContent = 'Choose a bill file or paste the bill text.'; return; }
-  $('billgo').disabled = true; billLines = [];
-  try {
-    const errs = [];
-    for (const f of files) {
-      try { const r = await readAny(f, 'bill', $('billmsg')); const got = (r.claude || R.parse(r.text)).map(l => ({ ...l, src: f.name })); if (!got.length) errs.push(`${f.name}: no per-unit lines found`); billLines.push(...got); }
-      catch (e) { errs.push(`${f.name}: ${e.message}`); }
-    }
-    if (pasted) billLines.push(...R.parse(pasted).map(l => ({ ...l, src: 'pasted text' })));
-    $('billmsg').textContent = (billLines.length ? `Found ${billLines.length} per-unit lines. Rates marked * had a lost decimal point restored from the dollar amount; check them.` : 'No per-unit lines found. Try a clearer image, the PDF, or the Claude photo reader.') + (errs.length ? ' Problems: ' + errs.join('; ') : '');
-  } catch (e) { $('billmsg').textContent = e.message; }
+  if (!files.length && !pasted) { $('billmsg').textContent = 'Choose a bill or paste the bill text.'; return; }
+  $('billgo').disabled = true; bills = []; const errs = [];
+  for (const f of files) {
+    try { const r = await readAny(f, 'bill', $('billmsg')); const got = r.claude || R.summarize(r.text); if (!got.length) errs.push(`${f.name}: no electric or gas usage found`); bills.push(...got.map(x => ({ ...x, src: f.name }))); }
+    catch (e) { errs.push(`${f.name}: ${e.message}`); }
+  }
+  if (pasted) bills.push(...R.summarize(pasted).map(x => ({ ...x, src: 'pasted text' })));
+  $('billmsg').textContent = (bills.length ? 'Check the numbers against your bill; you can correct any of them.' : 'Nothing found. Try a clearer image, the PDF, or the Claude photo reader.') + (errs.length ? ' Problems: ' + errs.join('; ') : '');
   $('billgo').disabled = false; drawBills();
 };
+const v = x => isFinite(x) ? x : '';
 function drawBills() {
-  const groups = [...new Set(billLines.map(l => l.src + '|' + l.unit))];
-  $('billout').innerHTML = groups.map(gk => {
-    const [src, u] = [gk.slice(0, gk.lastIndexOf('|')), gk.slice(gk.lastIndexOf('|') + 1)];
-    const L = billLines.map((l, i) => ({ l, i })).filter(x => x.l.unit === u && x.l.src === src);
-    const tot = L.reduce((a, x) => a + (x.l.use && isFinite(x.l.rate) ? x.l.rate : 0), 0);
-    const per = u === 'kWh' ? '/kWh' : u === 'ccf' ? '/ccf' : '/therm';
-    const btn = u === 'kWh' ? `<button class="ghost sm" data-use="E" data-v="${tot}" type="button">Use as my electric rate</button>` : `<button class="ghost sm" data-use="G" data-v="${u === 'ccf' ? tot / 1.037 : tot}" type="button">Use as my gas rate${u === 'ccf' ? ' (÷1.037 therms/ccf)' : ''}</button>`;
-    return `<table class="bt"><thead><tr><th></th><th>${u === 'kWh' ? 'Electric' : 'Gas'} · ${esc(src)}</th><th>Qty</th><th>Rate $${per}</th></tr></thead><tbody>` +
-      L.map(({ l, i }) => `<tr class="${l.use ? '' : 'off'}"><td><input type="checkbox" data-bi="${i}" ${l.use ? 'checked' : ''} aria-label="Include"></td><td>${esc(l.label)}${l.note ? ` <span class="mut">(${esc(l.note)})</span>` : ''}</td><td>${esc(l.qty.toLocaleString())}</td><td><input type="number" step="0.00001" data-br="${i}" value="${l.rate}" aria-label="Rate">${l.fixed ? ' *' : ''}</td></tr>`).join('') +
-      `</tbody></table><div class="btot"><span>Total: $${tot.toFixed(5)}${per}</span>${btn}</div>`;
-  }).join('');
+  $('billout').innerHTML = bills.map((b, i) => {
+    const per = b.unit === 'kWh' ? 'kWh' : b.unit, conv = b.unit === 'ccf' ? 1.037 : 1;
+    const avg = b.total / b.usage / conv, marg = (b.total - (b.cust || 0)) / b.usage / conv;
+    const ok = isFinite(avg) && b.usage > 0, which = b.unit === 'kWh' ? 'E' : 'G', unitLbl = b.unit === 'kWh' ? '/kWh' : '/therm';
+    return `<div class="bill"><h3>${b.unit === 'kWh' ? 'Electric' : 'Gas'} <span class="mut">· ${esc(b.src)}</span></h3>
+      <div class="row">
+        <label>Total charges ($)<input type="number" step="0.01" data-b="${i}" data-k="total" value="${v(b.total)}"></label>
+        <label>Usage (${esc(per)})<input type="number" step="0.01" data-b="${i}" data-k="usage" value="${v(b.usage)}"></label>
+        <label>Customer charge ($)<input type="number" step="0.01" data-b="${i}" data-k="cust" value="${v(b.cust)}"></label>
+      </div>
+      ${ok ? `<div class="bres"><span>Total ÷ usage: <b>$${avg.toFixed(5)}${unitLbl}</b></span><button class="ghost sm" data-use="${which}" data-v="${avg}" type="button">Use this</button></div>
+      ${isFinite(marg) && b.cust > 0 ? `<div class="bres"><span>Without the $${b.cust.toFixed(2)} customer charge: <b>$${marg.toFixed(5)}${unitLbl}</b></span><button class="ghost sm" data-use="${which}" data-v="${marg}" type="button">Use this</button></div>` : ''}
+      ${b.unit === 'ccf' ? '<p class="hint">Converted from ccf at 1.037 therms per ccf.</p>' : ''}` : '<p class="hint">Enter the total charges and usage to get a rate.</p>'}
+    </div>`;
+  }).join('') + (bills.some(b => b.cust > 0) ? '<p class="hint">The customer charge is the same whichever system heats the house, so the rate without it is the better guide for switching. Total ÷ usage is your average cost per unit.</p>' : '');
 }
-$('billout').addEventListener('input', e => {
-  const t = e.target;
-  if (t.dataset.bi != null) { billLines[+t.dataset.bi].use = t.checked; drawBills(); }
-  if (t.dataset.br != null) { billLines[+t.dataset.br].rate = parseFloat(t.value); }
-});
-$('billout').addEventListener('change', e => { if (e.target.dataset.br != null) drawBills(); });
+$('billout').addEventListener('change', e => { const t = e.target; if (t.dataset.b == null) return; bills[+t.dataset.b][t.dataset.k] = parseFloat(t.value); drawBills(); });
 $('billout').addEventListener('click', e => {
-  const b = e.target.closest('[data-use]'); if (!b) return; const v = +b.dataset.v;
-  if (b.dataset.use === 'E') { $('eutil').value = 'other'; $('eprice').value = v.toFixed(5); }
-  else { $('gutil').value = 'other'; $('gprice').value = v.toFixed(4); }
-  rateMsg(`Using rates read from your bill (customer charges excluded).`); render();
+  const b = e.target.closest('[data-use]'); if (!b) return; const val = +b.dataset.v;
+  if (b.dataset.use === 'E') { $('eutil').value = 'other'; $('eprice').value = val.toFixed(5); }
+  else { $('gutil').value = 'other'; $('gprice').value = val.toFixed(4); }
+  rateMsg('Using a rate worked out from your bill.'); render();
   b.textContent = 'Applied ✓';
 });
 $('tagfile').onchange = $('tagcam').onchange = async e => {

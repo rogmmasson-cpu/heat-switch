@@ -110,6 +110,30 @@ window.HSReader = (() => {
     lines.forEach((l, i) => { const k = l.unit + '|' + l.label.toLowerCase().split(' ').slice(-2).join(' '); if (seen[k] != null) { lines[seen[k]].use = false; lines[seen[k]].note = 'older rate, replaced'; } seen[k] = i; });
     return lines;
   }
+  // Whole-bill numbers: total charges, usage and the fixed customer charge, for each fuel on the bill.
+  function money(str) { const c = clean(str); if (!c) return NaN; return c.includes('.') ? +c : +c / 100; }
+  function summarize(text) {
+    const t = text.replace(/[|]/g, ' ');
+    const lines = parse(text), out = [];
+    const units = [...new Set(lines.map(l => l.unit))];
+    if (!units.length) { if (/kwh/i.test(t)) units.push('kWh'); else if (/therm/i.test(t)) units.push('therm'); }
+    const totRe = /total\s+(current\s+charges|cost\s+of\s+(electricity|gas)|charges\s+for\s+(electricity|gas)|(electric(?:ity)?|gas)\s+charges|amount\s+due)[^$\d\n]{0,12}(\$?\s*-?[\d,]*\.?\d+)/gi;
+    const cands = [...t.matchAll(totRe)].map(m => ({ kind: m[1].toLowerCase(), fuel: (m[2] || m[3] || m[4] || '').toLowerCase(), raw: m[5], dec: /\.\d{2}\s*$/.test(m[5]), v: money(m[5]) })).filter(c => isFinite(c.v) && c.v > 0);
+    const custM = t.match(/customer\s+charge[^$\d\n]{0,12}\$?\s*([\d,]*\.\d{2})/i), cust = custM ? +clean(custM[1]) : NaN;
+    for (const u of units) {
+      const fuel = u === 'kWh' ? 'elec' : 'gas';
+      let pool = cands.filter(c => c.fuel && (c.fuel.startsWith(fuel === 'elec' ? 'elec' : 'gas')));
+      if (!pool.length && units.length === 1) pool = cands.filter(c => !/amount due/.test(c.kind)).concat(cands.filter(c => /amount due/.test(c.kind)));
+      if (pool.some(c => c.dec)) pool = pool.filter(c => c.dec);
+      const freq = {}; pool.forEach(c => freq[c.v] = (freq[c.v] || 0) + 1);
+      const total = pool.length ? +Object.entries(freq).sort((a, b) => b[1] - a[1])[0][0] : NaN;
+      const qf = {}; lines.filter(l => l.unit === u).forEach(l => qf[l.qty] = (qf[l.qty] || 0) + 1);
+      let usage = Object.keys(qf).length ? +Object.entries(qf).sort((a, b) => b[1] - a[1] || b[0] - a[0])[0][0] : NaN;
+      if (!isFinite(usage)) { const m = t.match(new RegExp('([\\d,]+(?:\\.\\d+)?)\\s*' + (u === 'kWh' ? 'kwh' : 'therms?') + '\\s*(?:billed\\s+)?usage', 'i')); if (m) usage = +clean(m[1]); }
+      out.push({ unit: u, total, usage, cust: units.length === 1 ? cust : NaN });
+    }
+    return out;
+  }
   function parseBoiler(text) {
     const t = text.replace(/[@]/g, '0').replace(/[Oo](?=\d)|(?<=\d)[Oo]/g, '0');
     const pct = [...t.matchAll(/(?:this model'?s? efficiency|afue|efficiency)[^\d\n]{0,25}(\d{2}(?:\.\d)?)\s*%/gi)].map(m => +m[1]).filter(v => v >= 50 && v <= 99);
@@ -128,7 +152,7 @@ window.HSReader = (() => {
     return { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: c.toDataURL('image/jpeg', 0.9).split(',')[1] } };
   }
   const PROMPTS = {
-    bill: 'This is a utility bill. List every per-unit charge line (a quantity times a rate) for electricity (kWh) and gas (therms or ccf). Leave out fixed monthly customer charges, taxes and balances. If one charge is billed in two pieces at different rates, list both in the order shown. Reply with JSON only: {"lines":[{"unit":"kWh"|"therm"|"ccf","label":string,"qty":number,"rate":number,"amount":number|null}]}',
+    bill: 'This is a utility bill. For each fuel on it (electricity and/or gas), give the total current charges for that fuel for this billing period (not including any past balance), the billed usage, and the fixed monthly customer charge. Reply with JSON only: {"bills":[{"unit":"kWh"|"therm"|"ccf","total_charges":number|null,"usage":number|null,"customer_charge":number|null}]}',
     boiler: 'This is a boiler rating plate or EnergyGuide label. Reply with JSON only: {"afue":number|null,"input_btuh":number|null,"output_btuh":number|null,"manufacturer":string|null,"model":string|null}. afue is the efficiency percentage the EnergyGuide gives for this model, not the range of similar models. Use null for anything not shown.'
   };
   async function claude(file, kind, key) {
@@ -141,8 +165,7 @@ window.HSReader = (() => {
     const txt = j.content.map(c => c.text || '').join(''), a = txt.indexOf('{'), b = txt.lastIndexOf('}');
     const o = JSON.parse(txt.slice(a, b + 1));
     if (kind === 'boiler') return { afue: o.afue ?? NaN, input: o.input_btuh ?? NaN, output: o.output_btuh ?? NaN, model: [o.manufacturer, o.model].filter(Boolean).join(' ') };
-    const lines = (o.lines || []).map(l => ({ unit: /kwh/i.test(l.unit) ? 'kWh' : /ccf/i.test(l.unit) ? 'ccf' : 'therm', label: l.label || 'Per-unit charge', qty: +l.qty, rate: +l.rate, amt: l.amount == null ? NaN : +l.amount, fixed: false, use: true }));
-    return dedup(lines);
+    return (o.bills || []).map(b => ({ unit: /kwh/i.test(b.unit) ? 'kWh' : /ccf/i.test(b.unit) ? 'ccf' : 'therm', total: b.total_charges ?? NaN, usage: b.usage ?? NaN, cust: b.customer_charge ?? NaN }));
   }
-  return { readFile, parse, parseBoiler, claude };
+  return { readFile, parse, summarize, parseBoiler, claude };
 })();

@@ -94,6 +94,8 @@ details[open]>summary{margin-bottom:8px}
 .pbtn:focus-within{outline:2px solid var(--hp);outline-offset:2px}
 .pbtn input{position:absolute;inset:0;opacity:0;width:100%;min-height:0;cursor:pointer}
 .steps{margin:4px 0 0;padding-left:20px;font-size:14px;display:grid;gap:8px}.steps button{margin-top:4px}
+.bill{border-top:1px solid var(--line);padding-top:12px;margin-top:4px;display:grid;gap:10px}.bill h3{font-size:17px}
+.bres{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:15px}
 .bt{width:100%;font-size:14px}.bt td,.bt th{padding:6px 4px;white-space:normal}.bt input[type=number]{min-height:36px;padding:6px;width:7.5em}.bt input[type=checkbox]{width:20px;min-height:20px}
 .bt tr.off td{color:var(--mut);text-decoration:line-through}.bt tr.off td:first-child,.bt tr.off td:last-child{text-decoration:none}
 .btot{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:8px 0 14px;font-weight:600}
@@ -129,7 +131,7 @@ details[open]>summary{margin-bottom:8px}
 
   <div class="card" style="grid-column:1/-1">
     <h2>Rates from my bills</h2>
-    <p class="hint">Upload your latest electric and gas bills (PDF, screenshot or photo). The app finds every per-unit line, like "1264 kWh × .18590", and adds them up. Fixed customer charges are left out. Check the lines, then use the totals.</p>
+    <p class="hint">Upload your latest electric and gas bills (PDF, screenshot or photo). The app finds each bill's total charges and usage and divides one by the other. It also shows the rate without the fixed customer charge.</p>
     <div class="pick">
       <label class="pbtn">Choose from photos<input id="billphotos" type="file" accept="image/*" multiple></label>
       <label class="pbtn">Take a photo<input id="billcam" type="file" accept="image/*" capture="environment"></label>
@@ -301,8 +303,8 @@ th:first-child,td:first-child{text-align:left}th{font-size:13px;color:var(--mut)
   </div>
 </div></section>
 
-<script src="data.js?v=4"></script>
-<script src="reader.js?v=4"></script>
-<script src="app.js?v=4"></script>
+<script src="data.js?v=5"></script>
+<script src="reader.js?v=5"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>
