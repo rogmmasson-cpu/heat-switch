@@ -6,7 +6,7 @@ const LS = {
   get(k, d) { try { const v = localStorage.getItem('hs2_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('hs2_' + k, JSON.stringify(v)); } catch (e) {} }
 };
-const FIELDS = ['zip','tman','eutil','gutil','hprate','eprice','gprice','model','c5','c17','c47','q5','q17','q47','cm5','cm17','cm47','qm5','qm17','qm47','derate','defrost','eff','dload','dtemp','tbal','tin'];
+const FIELDS = ['zip','tman','eutil','gutil','hprate','eprice','gprice','model','c5','c17','c47','q5','q17','q47','cm5','cm17','cm47','qm5','qm17','qm47','derate','defrost','eff','dload','dtemp','tbal','tin','fitcut'];
 const TP = [5, 17, 47];
 let S = { calendar: [], models: [], lat: null, lon: null, place: '', state: '' };
 let wx = null, emp = null, fitR = null;
@@ -397,6 +397,8 @@ async function runFit() {
     const dayT = {};
     for (const [k, v] of Object.entries(temps)) { const d = k.slice(0, 10); (dayT[d] = dayT[d] || []).push(v); }
     const meanT = d => dayT[d] && dayT[d].length >= 20 ? dayT[d].reduce((a, b) => a + b, 0) / dayT[d].length : NaN;
+    const dayLo = d => dayT[d] && dayT[d].length >= 20 ? Math.min(...dayT[d]) : NaN;
+    const cut = isFinite(num('fitcut')) ? num('fitcut') : 50;
     const days = {};
     const sum = (v, idx) => idx.reduce((a, i) => a + (isFinite(v[i]) ? v[i] : 0), 0);
     for (const r of emp.data) {
@@ -410,11 +412,17 @@ async function runFit() {
     const todayS = ymd(new Date());
     let pts = Object.entries(days).filter(([d, o]) => d < todayS && (emp.daily ? o.n === 1 : o.n === 24)).map(([d, o]) => {
       const T = meanT(d), Tp = meanT(addDay(d, -1));
-      return { d, Te: isFinite(Tp) ? 0.7 * T + 0.3 * Tp : T, ...o };
+      return { d, Te: isFinite(Tp) ? 0.7 * T + 0.3 * Tp : T, lo: dayLo(d), ...o };
     }).filter(p => isFinite(p.Te));
     const cold = pts.filter(p => p.Te < tin - 8);
     const ratio = cold.map(p => p.hp / (tin - p.Te)).sort((a, b) => a - b), med = ratio[Math.floor(ratio.length / 2)] || 0;
-    pts.forEach(p => p.use = p.Te < tin - 8 && p.hp / (tin - p.Te) >= 0.25 * med);
+    let nWarm = 0, nOff = 0;
+    pts.forEach(p => {
+      p.use = false;
+      if (isFinite(p.lo) && p.lo > cut || p.Te >= tin - 8) nWarm++;
+      else if (p.hp / (tin - p.Te) < 0.25 * med) nOff++;
+      else p.use = true;
+    });
     const U = pts.filter(p => p.use);
     if (U.length < 5) throw new Error(`Only ${U.length} usable heating days. Use a longer or colder stretch of data.`);
     const X = U.map(p => (tin - p.Te) * 24), Y = U.map(p => p.heat + p.gain);
@@ -428,7 +436,7 @@ async function runFit() {
     $('fitres').innerHTML = [[Math.round(UA) + ' Btu/h·°F', 'heat loss'], [Math.round(dl).toLocaleString() + ' Btu/h', `heat pump load at ${dt}°F`],
       [Math.round(bal) + '°F', 'balance point'], [r2.toFixed(2), `R², ${U.length} days`]]
       .map(x => `<div><b>${esc(x[0])}</b><span class="mut">${esc(x[1])}</span></div>`).join('');
-    $('fitmsg').textContent = `Used ${U.length} days, skipped ${fitR.skipped} (heat pump off or too warm). Indoor gains averaged ${Math.round(gain).toLocaleString()} Btu/h. Coldest day in the data: ${Math.round(minT)}°F, so loads well below that are an extrapolation. Delivered heat uses the full-capacity COP curve with your field derate.`;
+    $('fitmsg').textContent = `Used ${U.length} days. Skipped ${nWarm} with a low above ${cut}°F and ${nOff} with the heat pump barely running. Indoor gains averaged ${Math.round(gain).toLocaleString()} Btu/h. Coldest day in the data: ${Math.round(minT)}°F, so loads well below that are an extrapolation. Delivered heat uses the full-capacity COP curve with your field derate.`;
     $('fitapply').hidden = false; drawFit();
   } catch (err) { $('fitmsg').textContent = err.message; }
   $('fitgo').disabled = false;
@@ -449,6 +457,7 @@ function drawFit() {
   s.innerHTML = g;
 }
 $('fitgo').onclick = runFit;
+$('fitcut').addEventListener('change', () => { if (fitR) runFit(); });
 $('fitapply').onclick = () => {
   if (!fitR) return;
   $('dload').value = Math.round(fitR.dl / 100) * 100; $('dtemp').value = fitR.dt; $('tbal').value = Math.round(fitR.bal);

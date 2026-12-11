@@ -278,6 +278,8 @@ details[open]>summary{margin-bottom:8px}
           <label>Indoor temp (°F)<input id="tin" type="number" step="0.5"></label>
           <label>Indoor load as heat (%)<input id="gainpct" type="number" step="5" value="80"></label>
         </div>
+        <label>Skip days with a low above (°F)<input id="fitcut" type="number" step="1"></label>
+        <p class="hint">Days that never got colder than this are left out: the heat pump was likely off or cooling.</p>
         <label>Weather CSV (optional)<input id="wxfile" type="file" accept=".csv,text/csv"></label>
         <p class="hint">Only needed if the automatic weather download fails. Use an Open-Meteo hourly CSV with temperature in °F.</p>
         <button id="fitgo" type="button" disabled>Fit heat loss</button>
@@ -323,8 +325,8 @@ th:first-child,td:first-child{text-align:left}th{font-size:13px;color:var(--mut)
   </div>
 </div></section>
 
-<script src="data.js?v=7"></script>
-<script src="reader.js?v=7"></script>
-<script src="app.js?v=7"></script>
+<script src="data.js?v=8"></script>
+<script src="reader.js?v=8"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>
