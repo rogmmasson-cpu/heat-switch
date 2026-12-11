@@ -227,8 +227,15 @@ function render() {
   if (isFinite(hpN) && isFinite(gas) && isFinite(Tn)) rows.push(['Cheaper by', (Math.abs(gas - hpN) / Math.max(gas, hpN) * 100).toFixed(0) + '%']);
   if (L != null && isFinite(Tn)) rows.push(['Load now', Math.round(L).toLocaleString() + ' Btu/h']);
   if (short) rows.push(['⚠ Heat pump max', Math.round(Q).toLocaleString() + ' Btu/h, needs boiler help']);
-  if (R.E !== I.E || R.G !== I.G) rows.push(['Rates today (calendar)', `$${R.E}/kWh · $${R.G}/therm`]);
+  rows.push(['Rates used', `$${isFinite(R.E) ? R.E.toFixed(4) : '—'}/kWh · $${isFinite(R.G) ? R.G.toFixed(3) : '—'}/therm${R.E !== I.E || R.G !== I.G ? ' (calendar)' : ''}`]);
+  rows.push(['Boiler efficiency', isFinite(I.eff) ? (I.eff * 100).toFixed(1) + '%' : '—']);
+  const warn = [];
+  if (!(R.E >= 0.05 && R.E <= 0.8)) warn.push(`electric rate $${R.E}/kWh looks wrong (expected about $0.10–0.50)`);
+  if (!(R.G >= 0.5 && R.G <= 6)) warn.push(`gas rate $${R.G}/therm looks wrong (expected about $1–4)`);
+  if (!(I.eff >= 0.5 && I.eff <= 0.99)) warn.push(`boiler efficiency ${(I.eff * 100).toFixed(1)}% looks wrong (expected 50–99%)`);
+  if (isFinite(man)) warn.push(`using your typed outdoor temperature of ${man}°F, not live weather`);
   $('kv').innerHTML = rows.map(r => `<span>${esc(r[0])}</span><b>${esc(r[1])}</b>`).join('');
+  $('callwarn').hidden = !warn.length; $('callwarn').textContent = warn.length ? 'Check: ' + warn.join('; ') + '.' : '';
   table(I); draw(I, xo);
 }
 function hourCalc(h, I) {
