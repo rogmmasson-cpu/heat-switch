@@ -1,0 +1,460 @@
+{
+const D = window.HS_DATA;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem('hs2_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('hs2_' + k, JSON.stringify(v)); } catch (e) {} }
+};
+const FIELDS = ['zip','tman','eutil','gutil','hprate','eprice','gprice','model','c5','c17','c47','q5','q17','q47','cm5','cm17','cm47','qm5','qm17','qm47','derate','defrost','eff','dload','dtemp','tbal','tin'];
+const TP = [5, 17, 47];
+let S = { calendar: [], models: [], lat: null, lon: null, place: '', state: '' };
+let wx = null, emp = null, fitR = null;
+
+/* ---------- profile state ---------- */
+function snapshot() {
+  const o = {};
+  for (const k of FIELDS) { const el = $(k); o[k] = el.type === 'checkbox' ? el.checked : el.value; }
+  return { v: 2, inputs: o, calendar: S.calendar, models: S.models, lat: S.lat, lon: S.lon, place: S.place, state: S.state };
+}
+function persist() { LS.set('profile', snapshot()); }
+function load(p) {
+  const base = D.defaults, inp = Object.assign({}, base, (p && p.inputs) || {});
+  S.calendar = (p && p.calendar) || base.calendar.slice();
+  S.models = (p && p.models) || [];
+  S.lat = p && p.lat; S.lon = p && p.lon; S.place = (p && p.place) || ''; S.state = (p && p.state) || '';
+  fillSelects();
+  for (const k of FIELDS) { const el = $(k); if (!el) continue; if (el.type === 'checkbox') el.checked = !!inp[k]; else el.value = inp[k] ?? ''; }
+  if (!allModels().some(m => m.id === $('model').value)) $('model').value = D.models[0].id;
+  const m = allModels().find(x => x.id === $('model').value);
+  const anyCop = ['c5','c17','c47'].some(k => $(k).value !== '');
+  if (!anyCop) setModel(m.id); else showSrc(m);
+  if (!$('eprice').value || !$('gprice').value) applyRates(); else rateMsg();
+  $('where').textContent = S.place ? S.place + ' ' + $('zip').value : 'Enter a ZIP code below';
+  drawCal();
+}
+
+/* ---------- selects, models, rates ---------- */
+const allModels = () => [...S.models, ...D.models];
+function fillSelects() {
+  $('eutil').innerHTML = D.elec.map(u => `<option value="${u.id}">${esc(u.n)}</option>`).join('');
+  $('gutil').innerHTML = D.gas.map(u => `<option value="${u.id}">${esc(u.n)}</option>`).join('');
+  $('model').innerHTML = (S.models.length ? `<optgroup label="My saved models">${S.models.map(m => `<option value="${esc(m.id)}">${esc(m.n)}</option>`).join('')}</optgroup>` : '') +
+    `<optgroup label="Library">${D.models.map(m => `<option value="${m.id}">${esc(m.n)}</option>`).join('')}</optgroup>` +
+    `<option value="custom">Custom — type my own numbers</option>`;
+}
+function showSrc(m) { $('modelsrc').textContent = 'Source: ' + (m ? m.s : 'your numbers.'); $('del').hidden = !S.models.some(s => m && s.id === m.id); }
+function setModel(id) {
+  const m = allModels().find(x => x.id === id);
+  $('model').value = m ? m.id : 'custom';
+  if (m) {
+    const put = (keys, arr) => keys.forEach((k, i) => $(k).value = arr && arr[i] != null ? arr[i] : '');
+    put(['c5','c17','c47'], m.c); put(['q5','q17','q47'], m.q); put(['cm5','cm17','cm47'], m.cmin); put(['qm5','qm17','qm47'], m.qmin);
+  }
+  showSrc(m);
+}
+function rateMsg(t) {
+  if (t) { $('ratemsg').textContent = t; return; }
+  const e = D.elec.find(u => u.id === $('eutil').value), g = D.gas.find(u => u.id === $('gutil').value);
+  $('ratemsg').textContent = (e && e.std != null ? `Electric = supply + delivery${$('hprate').checked ? ' on the heat pump rate' : ''}, before the customer charge. ` : '') +
+    (g && g.p != null ? 'Gas = winter supply + delivery, before the customer charge. ' : '') + `Built-in rates as of ${D.asOf}.`;
+}
+function applyRates() {
+  const e = D.elec.find(u => u.id === $('eutil').value), g = D.gas.find(u => u.id === $('gutil').value);
+  if (e && e.std != null) $('eprice').value = ($('hprate').checked ? e.hp : e.std).toFixed(5);
+  if (g && g.p != null) $('gprice').value = g.p.toFixed(4);
+  rateMsg();
+}
+
+/* ---------- rate calendar ---------- */
+function drawCal() {
+  const rows = S.calendar;
+  $('cal').innerHTML = rows.length ? `<div class="r hint"><span>From</span><span>$/kWh</span><span>$/therm</span><span></span></div>` + rows.map((r, i) =>
+    `<div class="r"><input type="date" data-i="${i}" data-f="d" value="${esc(r.d || '')}" aria-label="Effective date"><input type="number" step="0.00001" data-i="${i}" data-f="e" value="${r.e ?? ''}" placeholder="same" aria-label="Electric $/kWh"><input type="number" step="0.0001" data-i="${i}" data-f="g" value="${r.g ?? ''}" placeholder="same" aria-label="Gas $/therm"><button class="ghost sm" data-del="${i}" type="button" aria-label="Remove">✕</button></div>`).join('')
+    : '<p class="hint">No changes scheduled.</p>';
+  if (rows.length) $('caldet').open = true;
+}
+$('cal').addEventListener('input', e => {
+  const t = e.target, i = +t.dataset.i, f = t.dataset.f; if (!f) return;
+  S.calendar[i][f] = f === 'd' ? t.value : (t.value === '' ? null : +t.value); persist(); render();
+});
+$('cal').addEventListener('click', e => { const i = e.target.dataset.del; if (i == null) return; S.calendar.splice(+i, 1); drawCal(); persist(); render(); });
+$('caladd').onclick = () => {
+  const now = new Date(); const y = now.getFullYear();
+  const next = D.rateDates.map(r => { let d = `${y}-${r.d}`; if (d <= ymd(now)) d = `${y + 1}-${r.d}`; return d; }).sort()[0];
+  S.calendar.push({ d: next, e: null, g: null }); drawCal(); persist(); render();
+};
+const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+function rateAt(day, I) {
+  let E = I.E, G = I.G;
+  for (const r of [...S.calendar].filter(r => r.d).sort((a, b) => a.d < b.d ? -1 : 1)) {
+    if (r.d <= day) { if (r.e != null && isFinite(r.e)) E = r.e; if (r.g != null && isFinite(r.g)) G = r.g; }
+  }
+  return { E, G };
+}
+
+/* ---------- physics ---------- */
+const num = id => { const v = parseFloat($(id).value); return isFinite(v) ? v : NaN; };
+function inputs() {
+  return {
+    E: num('eprice'), G: num('gprice'), eff: num('eff') / 100,
+    c: [num('c5'), num('c17'), num('c47')], q: [num('q5'), num('q17'), num('q47')],
+    cm: [num('cm5'), num('cm17'), num('cm47')], qm: [num('qm5'), num('qm17'), num('qm47')],
+    der: (num('derate') || 0) / 100, dfr: (num('defrost') || 0) / 100,
+    load: num('dload'), dt: num('dtemp'), tb: num('tbal'), tin: num('tin')
+  };
+}
+function curve(T, arr, capMode) {
+  const p = TP.map((t, i) => [t, arr[i]]).filter(x => x[1] > 0);
+  if (!p.length) return NaN;
+  if (p.length === 1) return p[0][1];
+  if (T <= p[0][0]) { const [a, b] = p; const v = a[1] + (b[1] - a[1]) / (b[0] - a[0]) * (T - a[0]); return capMode ? Math.max(0, v) : v; }
+  if (T >= p[p.length - 1][0]) {
+    const a = p[p.length - 2], b = p[p.length - 1];
+    if (capMode) return b[1];
+    return Math.min(b[1] + (b[1] - a[1]) / (b[0] - a[0]) * (T - b[0]), b[1] * 1.25);
+  }
+  for (let i = 0; i < p.length - 1; i++) { const a = p[i], b = p[i + 1]; if (T >= a[0] && T <= b[0]) return a[1] + (b[1] - a[1]) * (T - a[0]) / (b[0] - a[0]); }
+}
+const capMax = (T, I) => { const v = curve(T, I.q, true); return isFinite(v) && I.q.filter(x => x > 0).length >= 2 ? v : null; };
+function frost(T, RH, I) {
+  if (!(I.dfr > 0) || !isFinite(RH) || RH <= 60) return 1;
+  const tri = T >= 25 && T <= 35 ? (T - 25) / 10 : T > 35 && T <= 45 ? (45 - T) / 10 : 0;
+  return 1 - I.dfr * tri * Math.min(1, (RH - 60) / 40);
+}
+function cop(T, I, L, RH) {
+  let c = curve(T, I.c);
+  if (!isFinite(c)) return NaN;
+  const cMin = curve(T, I.cm), qMin = curve(T, I.qm, true), qMax = capMax(T, I);
+  if (L != null && isFinite(L) && isFinite(cMin) && isFinite(qMin) && qMax && qMax > qMin) {
+    if (L < qMin) c = cMin * (1 - 0.25 * (1 - L / qMin));
+    else if (L < qMax) c = cMin + (c - cMin) * (L - qMin) / (qMax - qMin);
+  }
+  return Math.max(1, c * frost(T, RH, I) * (1 - I.der));
+}
+const loadAt = (T, I) => I.load > 0 && isFinite(I.tb) && I.tb > I.dt ? Math.max(0, I.load * (I.tb - T) / (I.tb - I.dt)) : null;
+const breakeven = (R, I) => R.E * 29.307 * I.eff / R.G;
+function crossover(R, I, RH) {
+  const bk = breakeven(R, I); if (!isFinite(bk)) return null;
+  for (let T = -30; T <= 75; T += 0.1) if (cop(T, I, loadAt(T, I), RH) >= bk) return T;
+  return null;
+}
+
+/* ---------- weather and lookups ---------- */
+async function lookup() {
+  const z = $('zip').value.trim();
+  if (!/^\d{5}$/.test(z)) { $('locmsg').textContent = 'Enter a 5-digit ZIP.'; return; }
+  $('locmsg').textContent = 'Looking up…';
+  try {
+    const r = await fetch('https://api.zippopotam.us/us/' + z); if (!r.ok) throw 0;
+    const j = await r.json(), pl = j.places[0];
+    S.place = pl['place name'] + ', ' + pl['state abbreviation']; S.state = pl['state abbreviation'];
+    S.lat = +pl.latitude; S.lon = +pl.longitude; $('where').textContent = S.place + ' ' + z; persist();
+    await forecast(); utilHint();
+  } catch (e) { offline('Lookup failed.'); }
+  render();
+}
+async function forecast() {
+  if (S.lat == null) return;
+  try {
+    const w = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${S.lat}&longitude=${S.lon}&current=temperature_2m,relative_humidity_2m&hourly=temperature_2m,relative_humidity_2m&temperature_unit=fahrenheit&timezone=auto&forecast_days=7`);
+    if (!w.ok) throw 1;
+    wx = await w.json(); LS.set('wx', { at: Date.now(), wx });
+    $('locmsg').textContent = `Live forecast loaded for ${S.place}.`; $('wxnote').hidden = true; $('fitgo').disabled = !emp;
+  } catch (e) { offline('Weather could not load.'); }
+}
+function offline(msg) {
+  const c = LS.get('wx', null);
+  if (c && c.wx) {
+    wx = c.wx; $('wxnote').hidden = false;
+    $('wxnote').textContent = `Offline: showing the forecast saved ${new Date(c.at).toLocaleString()}.`;
+  } else {
+    wx = null; $('wxnote').hidden = false;
+    $('wxnote').textContent = 'Live weather could not load. Type the outdoor temperature in the override box.';
+  }
+  $('locmsg').textContent = msg;
+}
+async function utilHint() {
+  if (S.state && S.state !== 'MA' && $('eutil').value !== 'other') {
+    $('eutil').value = 'other'; $('gutil').value = 'other';
+    rateMsg(`${S.state} is outside the built-in Massachusetts tables: enter your per-unit rates, or fetch state averages from EIA.`);
+  }
+  try {
+    const r = await fetch(`https://developer.nrel.gov/api/utility_rates/v3.json?api_key=DEMO_KEY&lat=${S.lat}&lon=${S.lon}`);
+    const j = await r.json(), nm = j.outputs && j.outputs.utility_name;
+    if (nm) $('locmsg').textContent += ` Electric utility on record: ${nm}.`;
+  } catch (e) {}
+}
+async function eia() {
+  const k = $('eiakey').value.trim(); if (!k || !S.state) { rateMsg('Look up a ZIP first, then enter an EIA key.'); return; }
+  LS.set('eia', k);
+  const base = 'https://api.eia.gov/v2/', q = '&frequency=monthly&sort[0][column]=period&sort[0][direction]=desc&length=1';
+  try {
+    const e = await (await fetch(`${base}electricity/retail-sales/data/?api_key=${encodeURIComponent(k)}&data[0]=price&facets[stateid][]=${S.state}&facets[sectorid][]=RES${q}`)).json();
+    const g = await (await fetch(`${base}natural-gas/pri/sum/data/?api_key=${encodeURIComponent(k)}&data[0]=value&facets[duoarea][]=S${S.state}&facets[process][]=PRS${q}`)).json();
+    const er = e.response.data[0], gr = g.response.data[0];
+    $('eutil').value = 'other'; $('gutil').value = 'other';
+    $('eprice').value = (er.price / 100).toFixed(4); $('gprice').value = (gr.value / 10.37).toFixed(4);
+    rateMsg(`EIA ${S.state} residential averages: electricity ${er.price}¢/kWh (${er.period}); gas $${gr.value}/Mcf (${gr.period}) ÷ 10.37 therms/Mcf.`);
+  } catch (err) { rateMsg('EIA lookup failed. Check the key, or enter rates by hand.'); }
+  persist(); render();
+}
+
+/* ---------- main render ---------- */
+const f2 = x => isFinite(x) ? x.toFixed(2) : '—', usd = x => isFinite(x) ? '$' + x.toFixed(2) : '—';
+function hours() {
+  if (!wx || !wx.hourly) return [];
+  const t = wx.hourly.time, v = wx.hourly.temperature_2m, rh = wx.hourly.relative_humidity_2m || [];
+  const now = wx.current ? wx.current.time.slice(0, 13) : ymd(new Date()) + 'T' + String(new Date().getHours()).padStart(2, '0');
+  let i0 = t.findIndex(s => s.slice(0, 13) >= now); if (i0 < 0) i0 = t.length;
+  return t.slice(i0).map((s, i) => ({ t: s, T: v[i0 + i], RH: rh[i0 + i] })).filter(h => h.T != null);
+}
+function render() {
+  const I = inputs(); persist();
+  const today = ymd(new Date()), R = rateAt(today, I);
+  const man = num('tman'), live = wx && wx.current;
+  const Tn = isFinite(man) ? man : live ? wx.current.temperature_2m : NaN;
+  const RHn = live ? wx.current.relative_humidity_2m : NaN;
+  const L = loadAt(Tn, I), cN = cop(Tn, I, L, RHn), bk = breakeven(R, I);
+  const gas = R.G / I.eff * 10, hpN = R.E * 293.07 / cN, useHP = cN >= bk, xo = crossover(R, I, RHn);
+  const Q = capMax(Tn, I), short = L != null && Q != null && Q < L;
+  $('call').className = 'call' + (isFinite(Tn) && isFinite(bk) && !useHP ? ' gas' : '');
+  $('nowlbl').textContent = isFinite(Tn) ? `Right now · ${Math.round(Tn)}°F${isFinite(man) ? ' (your override)' : ''}${isFinite(RHn) && !isFinite(man) ? ' · ' + RHn + '% RH' : ''}` : 'Right now · waiting for a temperature';
+  $('verdict').textContent = !isFinite(Tn) || !isFinite(bk) || !isFinite(cN) ? '—' : useHP ? 'Run the heat pump' : 'Run the gas boiler';
+  const rows = [['Heat pump COP now', f2(cN)], ['Break-even COP', f2(bk)],
+    ['Crossover temp', xo == null ? 'none in range' : xo <= -30 ? 'below −30°F' : Math.round(xo) + '°F'],
+    ['Heat pump heat', usd(hpN) + '/MMBtu'], ['Gas boiler heat', usd(gas) + '/MMBtu']];
+  if (isFinite(hpN) && isFinite(gas) && isFinite(Tn)) rows.push(['Cheaper by', (Math.abs(gas - hpN) / Math.max(gas, hpN) * 100).toFixed(0) + '%']);
+  if (L != null && isFinite(Tn)) rows.push(['Load now', Math.round(L).toLocaleString() + ' Btu/h']);
+  if (short) rows.push(['⚠ Heat pump max', Math.round(Q).toLocaleString() + ' Btu/h, needs boiler help']);
+  if (R.E !== I.E || R.G !== I.G) rows.push(['Rates today (calendar)', `$${R.E}/kWh · $${R.G}/therm`]);
+  $('kv').innerHTML = rows.map(r => `<span>${esc(r[0])}</span><b>${esc(r[1])}</b>`).join('');
+  table(I); draw(I, xo);
+}
+function hourCalc(h, I) {
+  const day = h.t.slice(0, 10), R = rateAt(day, I), L = loadAt(h.T, I), c = cop(h.T, I, L, h.RH);
+  const gas = R.G / I.eff * 10, hp = R.E * 293.07 / c, Q = capMax(h.T, I);
+  return { day, R, L, c, gas, hp, useHP: hp <= gas, short: L != null && Q != null && Q < L };
+}
+function table(I) {
+  const H = hours(), days = {}; let sm = 0, sg = 0, sh = 0, nh = 0, ng = 0, anyShort = false;
+  for (const h of H) {
+    const k = hourCalc(h, I), d = days[k.day] || (days[k.day] = { lo: 99, hi: -99, hp: 0, g: 0, sm: 0, ag: 0, R: k.R });
+    d.lo = Math.min(d.lo, h.T); d.hi = Math.max(d.hi, h.T); k.useHP ? (d.hp++, nh++) : (d.g++, ng++);
+    if (k.L != null) { const mm = k.L / 1e6, cg = mm * k.gas, ch = mm * k.hp; d.sm += Math.min(cg, ch); d.ag += cg; sm += Math.min(cg, ch); sg += cg; sh += ch; }
+    if (k.short && k.useHP) anyShort = true;
+  }
+  const hasL = I.load > 0;
+  $('days').tBodies[0].innerHTML = Object.entries(days).map(([d, D2]) => {
+    const dt = new Date(d + 'T12:00');
+    return `<tr><td>${dt.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</td><td>${Math.round(D2.lo)}° / ${Math.round(D2.hi)}°</td><td>${D2.hp}</td><td>${D2.g}</td><td>${hasL ? usd(D2.sm) : ''}</td><td>${hasL ? usd(D2.ag) : ''}</td><td>${(D2.R.E * 100).toFixed(1)}¢ · $${D2.R.G.toFixed(2)}</td></tr>`;
+  }).join('') || `<tr><td colspan="7" class="mut">The forecast appears here once live weather loads.</td></tr>`;
+  const s = [[nh + ng ? Math.round(nh / (nh + ng) * 100) + '%' : '—', 'of hours on the heat pump']];
+  if (hasL && nh + ng) s.push([usd(sm), '7-day cost, switching smart'], [usd(sg), '7-day cost, gas only'], [usd(sh), '7-day cost, heat pump only']);
+  else s.push(['Add a design load', 'to see dollar estimates']);
+  $('sum').innerHTML = s.map(x => `<div><b>${esc(x[0])}</b><span class="mut">${esc(x[1])}</span></div>`).join('');
+  $('shortlg').hidden = !anyShort;
+}
+function draw(I, xo) {
+  const s = $('svg'), W = s.clientWidth, Hh = s.clientHeight; if (!W) return;
+  const H = hours();
+  if (!H.length) { s.innerHTML = `<text x="${W / 2}" y="${Hh / 2}" text-anchor="middle" fill="var(--mut)" font-size="14">7-day forecast will draw here</text>`; return; }
+  const pl = W < 520 ? 30 : 40, pr = 10, pt = 12, pb = 26, iw = W - pl - pr, ih = Hh - pt - pb;
+  const Ts = H.map(h => h.T); let lo = Math.min(...Ts), hi = Math.max(...Ts);
+  if (xo != null && xo > -30) { lo = Math.min(lo, xo); hi = Math.max(hi, xo); }
+  lo = Math.floor((lo - 3) / 5) * 5; hi = Math.ceil((hi + 3) / 5) * 5;
+  const x = i => pl + i / Math.max(1, H.length - 1) * iw, y = T => pt + (hi - T) / (hi - lo) * ih, bw = iw / Math.max(1, H.length - 1);
+  let g = '';
+  H.forEach((h, i) => {
+    const k = hourCalc(h, I), x0 = (x(i) - bw / 2).toFixed(1), w = (bw + 0.6).toFixed(1);
+    g += `<rect x="${x0}" y="${pt}" width="${w}" height="${ih}" fill="var(${k.useHP ? '--hpb' : '--gasb'})"/>`;
+    if (k.short && k.useHP) g += `<rect x="${x0}" y="${pt + ih - 5}" width="${w}" height="5" fill="var(--warn)"/>`;
+  });
+  for (let T = lo; T <= hi; T += (hi - lo > 40 ? 10 : 5)) g += `<line x1="${pl}" x2="${W - pr}" y1="${y(T)}" y2="${y(T)}" stroke="var(--line)"/><text x="${pl - 6}" y="${y(T) + 4}" text-anchor="end" font-size="12" fill="var(--mut)">${T}°</text>`;
+  H.forEach((h, i) => { if (h.t.slice(11, 13) === '00') { g += `<line x1="${x(i)}" x2="${x(i)}" y1="${pt}" y2="${pt + ih}" stroke="var(--line)"/>`; if (i < H.length - 12) g += `<text x="${x(i) + 4}" y="${Hh - 8}" font-size="12" fill="var(--mut)">${new Date(h.t).toLocaleDateString(undefined, { weekday: 'short' })}</text>`; } });
+  if (xo != null && xo > lo && xo < hi) g += `<line x1="${pl}" x2="${W - pr}" y1="${y(xo)}" y2="${y(xo)}" stroke="var(--mut)" stroke-width="1.5" stroke-dasharray="5 4"/><text x="${W - pr - 4}" y="${y(xo) - 6}" text-anchor="end" font-size="12" fill="var(--mut)">crossover ${Math.round(xo)}°F</text>`;
+  g += `<polyline fill="none" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" points="${H.map((h, i) => x(i).toFixed(1) + ',' + y(h.T).toFixed(1)).join(' ')}"/>`;
+  g += `<circle cx="${x(0)}" cy="${y(H[0].T)}" r="4.5" fill="var(--ink)"/><rect id="hit" x="${pl}" y="${pt}" width="${iw}" height="${ih}" fill="transparent"/>`;
+  s.innerHTML = g;
+  const tip = $('tip');
+  $('hit').onpointermove = e => {
+    const r = s.getBoundingClientRect(), i = Math.max(0, Math.min(H.length - 1, Math.round((e.clientX - r.left - pl) / bw))), h = H[i], k = hourCalc(h, I);
+    tip.style.display = 'block';
+    tip.textContent = `${new Date(h.t).toLocaleString(undefined, { weekday: 'short', hour: 'numeric' })} · ${Math.round(h.T)}°F · COP ${k.c.toFixed(2)} → ${k.useHP ? 'heat pump' : 'gas'}`;
+    tip.style.left = Math.min(e.clientX - r.left + 10, W - tip.offsetWidth - 4) + 'px'; tip.style.top = (e.clientY - r.top - 34) + 'px';
+  };
+  $('hit').onpointerleave = () => tip.style.display = 'none';
+}
+
+/* ---------- Emporia heat-loss fit ---------- */
+function parseCSV(text) {
+  const lines = text.replace(/\r/g, '').split('\n').filter(l => l.trim());
+  return lines.map(l => l.split(','));
+}
+function readEmporia(text) {
+  const rows = parseCSV(text); const head = rows[0];
+  if (!/time bucket/i.test(head[0])) throw new Error('This does not look like an Emporia export (first column should be "Time Bucket").');
+  const names = head.map(h => h.replace(/\s*\((kWhs|kWatts|kWh)\)\s*$/i, '').trim());
+  const unit = /kWatts/i.test(head[1] || '') ? 'kW' : 'kWh';
+  const data = rows.slice(1).map(r => {
+    const m = r[0].match(/(\d{2})\/(\d{2})\/(\d{4}) (\d{2})/); if (!m) return null;
+    return { k: `${m[3]}-${m[1]}-${m[2]}T${m[4]}`, v: r.slice(1).map(x => { const n = parseFloat(x); return isFinite(n) ? n : NaN; }) };
+  }).filter(Boolean);
+  const cols = names.slice(1).map((n, i) => ({ i, n, has: data.some(d => isFinite(d.v[i])) })).filter(c => c.has);
+  const daily = data.every(d => d.k.endsWith('T00')) && data.length > 1;
+  if (unit !== 'kWh') throw new Error('Please upload the 1H or 1DAY export (energy in kWh), not the 1SEC/1MIN power file.');
+  return { cols, data, daily, short: n => n.replace(/^[^-]+-/, '') };
+}
+function showCols() {
+  const c = emp.cols, sh = emp.short;
+  $('hpcols').innerHTML = c.filter(x => !/mains/i.test(x.n)).map(x => `<label><input type="checkbox" data-hp="${x.i}" ${/heat pump/i.test(x.n) ? 'checked' : ''}>${esc(sh(x.n))}</label>`).join('');
+  $('excols').innerHTML = c.filter(x => !/mains/i.test(x.n)).map(x => `<label><input type="checkbox" data-ex="${x.i}" ${/electric vehicle|ev charger|hot tub|spa|pool/i.test(x.n) ? 'checked' : ''}>${esc(sh(x.n))}</label>`).join('');
+  $('colsbox').hidden = false;
+  const span = `${emp.data[0].k.slice(0, 10)} to ${emp.data[emp.data.length - 1].k.slice(0, 10)}`;
+  $('fitmsg').textContent = `${emp.daily ? 'Daily' : 'Hourly'} data, ${span}. ${c.some(x => /mains/i.test(x.n)) ? 'Mains found: indoor loads will count as heat.' : 'No mains columns: indoor heat gains will be left out.'}`;
+  $('fitgo').disabled = false;
+}
+$('emp').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { emp = readEmporia(await f.text()); showCols(); } catch (err) { emp = null; $('fitmsg').textContent = err.message; $('fitgo').disabled = true; }
+};
+let wxHist = null;
+$('wxfile').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const rows = parseCSV(await f.text()); const h = rows.findIndex(r => r[0] === 'time');
+  if (h < 0) { $('fitmsg').textContent = 'Could not find the "time" header in that weather file.'; return; }
+  const ti = rows[h].findIndex(c => /temperature/i.test(c));
+  wxHist = {}; rows.slice(h + 1).forEach(r => { const v = parseFloat(r[ti]); if (isFinite(v)) wxHist[r[0].slice(0, 13)] = v; });
+  $('fitmsg').textContent = `Weather file loaded: ${Object.keys(wxHist).length} hours.`;
+};
+async function historyTemps(start, end) {
+  if (S.lat == null) throw new Error('Look up your ZIP code first so the app knows where to get weather.');
+  const q = `latitude=${S.lat}&longitude=${S.lon}&start_date=${start}&end_date=${end}&hourly=temperature_2m&temperature_unit=fahrenheit&timezone=auto`;
+  for (const host of ['https://historical-forecast-api.open-meteo.com/v1/forecast', 'https://archive-api.open-meteo.com/v1/archive']) {
+    try {
+      const r = await fetch(`${host}?${q}`); if (!r.ok) continue; const j = await r.json(); const out = {};
+      j.hourly.time.forEach((t, i) => { const v = j.hourly.temperature_2m[i]; if (v != null) out[t.slice(0, 13)] = v; });
+      if (Object.keys(out).length) return out;
+    } catch (e) {}
+  }
+  throw new Error('Weather history could not download. Attach an Open-Meteo weather CSV instead.');
+}
+const addDay = (s, n) => { const d = new Date(s + 'T12:00'); d.setDate(d.getDate() + n); return ymd(d); };
+async function runFit() {
+  const I = inputs(); if (!emp) return;
+  const tin = I.tin, gp = (num('gainpct') || 0) / 100;
+  if (!isFinite(tin)) { $('fitmsg').textContent = 'Enter the indoor temperature.'; return; }
+  const hpI = [...document.querySelectorAll('[data-hp]:checked')].map(x => +x.dataset.hp);
+  const exI = [...document.querySelectorAll('[data-ex]:checked')].map(x => +x.dataset.ex);
+  const mainsI = emp.cols.filter(c => /mains/i.test(c.n)).map(c => c.i);
+  if (!hpI.length) { $('fitmsg').textContent = 'Tick at least one heat pump circuit.'; return; }
+  $('fitmsg').textContent = 'Getting weather history…'; $('fitgo').disabled = true;
+  try {
+    const start = addDay(emp.data[0].k.slice(0, 10), -1), end = emp.data[emp.data.length - 1].k.slice(0, 10);
+    const temps = wxHist || await historyTemps(start, end);
+    const dayT = {};
+    for (const [k, v] of Object.entries(temps)) { const d = k.slice(0, 10); (dayT[d] = dayT[d] || []).push(v); }
+    const meanT = d => dayT[d] && dayT[d].length >= 20 ? dayT[d].reduce((a, b) => a + b, 0) / dayT[d].length : NaN;
+    const days = {};
+    const sum = (v, idx) => idx.reduce((a, i) => a + (isFinite(v[i]) ? v[i] : 0), 0);
+    for (const r of emp.data) {
+      const d = r.k.slice(0, 10), T = emp.daily ? meanT(d) : temps[r.k];
+      if (!isFinite(T)) continue;
+      const hp = sum(r.v, hpI), heat = hp * cop(T, I, null, NaN) * 3412;
+      const ind = mainsI.length ? Math.max(0, sum(r.v, mainsI) - hp - sum(r.v, exI)) : 0;
+      const o = days[d] || (days[d] = { n: 0, hp: 0, heat: 0, gain: 0 });
+      o.n++; o.hp += hp; o.heat += heat; o.gain += ind * gp * 3412;
+    }
+    const todayS = ymd(new Date());
+    let pts = Object.entries(days).filter(([d, o]) => d < todayS && (emp.daily ? o.n === 1 : o.n === 24)).map(([d, o]) => {
+      const T = meanT(d), Tp = meanT(addDay(d, -1));
+      return { d, Te: isFinite(Tp) ? 0.7 * T + 0.3 * Tp : T, ...o };
+    }).filter(p => isFinite(p.Te));
+    const cold = pts.filter(p => p.Te < tin - 8);
+    const ratio = cold.map(p => p.hp / (tin - p.Te)).sort((a, b) => a - b), med = ratio[Math.floor(ratio.length / 2)] || 0;
+    pts.forEach(p => p.use = p.Te < tin - 8 && p.hp / (tin - p.Te) >= 0.25 * med);
+    const U = pts.filter(p => p.use);
+    if (U.length < 5) throw new Error(`Only ${U.length} usable heating days. Use a longer or colder stretch of data.`);
+    const X = U.map(p => (tin - p.Te) * 24), Y = U.map(p => p.heat + p.gain);
+    const UA = X.reduce((a, x, i) => a + x * Y[i], 0) / X.reduce((a, x) => a + x * x, 0);
+    const ym = Y.reduce((a, b) => a + b, 0) / Y.length;
+    const r2 = 1 - Y.reduce((a, y, i) => a + (y - UA * X[i]) ** 2, 0) / Y.reduce((a, y) => a + (y - ym) ** 2, 0);
+    const gain = U.reduce((a, p) => a + p.gain, 0) / U.length / 24;
+    const dt = isFinite(I.dt) ? I.dt : 9, bal = tin - gain / UA, dl = UA * (tin - dt) - gain;
+    const minT = Math.min(...U.map(p => p.Te));
+    fitR = { UA, bal, dl, dt, r2, gain, n: U.length, skipped: pts.length - U.length, minT, pts, tin };
+    $('fitres').innerHTML = [[Math.round(UA) + ' Btu/h·°F', 'heat loss'], [Math.round(dl).toLocaleString() + ' Btu/h', `heat pump load at ${dt}°F`],
+      [Math.round(bal) + '°F', 'balance point'], [r2.toFixed(2), `R², ${U.length} days`]]
+      .map(x => `<div><b>${esc(x[0])}</b><span class="mut">${esc(x[1])}</span></div>`).join('');
+    $('fitmsg').textContent = `Used ${U.length} days, skipped ${fitR.skipped} (heat pump off or too warm). Indoor gains averaged ${Math.round(gain).toLocaleString()} Btu/h. Coldest day in the data: ${Math.round(minT)}°F, so loads well below that are an extrapolation. Delivered heat uses the full-capacity COP curve with your field derate.`;
+    $('fitapply').hidden = false; drawFit();
+  } catch (err) { $('fitmsg').textContent = err.message; }
+  $('fitgo').disabled = false;
+}
+function drawFit() {
+  const s = $('fitsvg'), W = s.clientWidth, Hh = s.clientHeight; if (!W || !fitR) return;
+  const P = fitR.pts, pl = 46, pr = 10, pt = 10, pb = 30, iw = W - pl - pr, ih = Hh - pt - pb;
+  const lo = Math.min(0, Math.floor(Math.min(...P.map(p => p.Te)) / 10) * 10), hi = Math.ceil(fitR.tin / 10) * 10;
+  const line = T => Math.max(0, (fitR.UA * (fitR.tin - T) - fitR.gain) * 24 / 1000);
+  const ymax = Math.ceil(Math.max(line(lo), ...P.map(p => p.heat / 1000)) / 100) * 100 || 100;
+  const x = T => pl + (T - lo) / (hi - lo) * iw, y = v => pt + ih - v / ymax * ih;
+  let g = '';
+  for (let v = 0; v <= ymax; v += ymax > 400 ? 100 : 50) g += `<line x1="${pl}" x2="${W - pr}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${pl - 6}" y="${y(v) + 4}" text-anchor="end" font-size="12" fill="var(--mut)">${v}</text>`;
+  for (let T = lo; T <= hi; T += 10) g += `<text x="${x(T)}" y="${Hh - 10}" text-anchor="middle" font-size="12" fill="var(--mut)">${T}°</text>`;
+  g += `<polyline fill="none" stroke="var(--ink)" stroke-width="1.6" points="${[lo, fitR.bal, hi].map(T => x(T).toFixed(1) + ',' + y(line(T)).toFixed(1)).join(' ')}"/>`;
+  P.forEach(p => g += `<circle cx="${x(p.Te).toFixed(1)}" cy="${y(p.heat / 1000).toFixed(1)}" r="4" fill="${p.use ? 'var(--hp)' : 'var(--line)'}"/>`);
+  g += `<text x="${pl + 4}" y="${pt + 12}" font-size="12" fill="var(--mut)">kBtu/day from heat pump</text>`;
+  s.innerHTML = g;
+}
+$('fitgo').onclick = runFit;
+$('fitapply').onclick = () => {
+  if (!fitR) return;
+  $('dload').value = Math.round(fitR.dl / 100) * 100; $('dtemp').value = fitR.dt; $('tbal').value = Math.round(fitR.bal);
+  render(); $('dload').scrollIntoView({ behavior: 'smooth', block: 'center' });
+};
+
+/* ---------- profile import/export ---------- */
+$('exp').onclick = () => {
+  const blob = new Blob([JSON.stringify(snapshot(), null, 2)], { type: 'application/json' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'heat-switch-profile.json';
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  $('profmsg').textContent = 'Profile file saved.';
+};
+$('imp').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { const p = JSON.parse(await f.text()); if (!p || !p.inputs) throw 0; load(p); persist(); $('profmsg').textContent = 'Profile imported.'; render(); if ($('zip').value) await lookup(); }
+  catch (err) { $('profmsg').textContent = 'That file is not a Heat switch profile.'; }
+};
+$('reset').onclick = () => { load(null); persist(); $('profmsg').textContent = 'Reset to defaults.'; render(); };
+
+/* ---------- wiring ---------- */
+$('eutil').onchange = $('gutil').onchange = $('hprate').onchange = () => { applyRates(); render(); };
+$('model').onchange = () => { setModel($('model').value); render(); };
+const modelKeys = ['c5','c17','c47','q5','q17','q47','cm5','cm17','cm47','qm5','qm17','qm47'];
+for (const el of document.querySelectorAll('input')) {
+  if (['zip','eiakey','newname','emp','wxfile','imp','gainpct'].includes(el.id) || el.closest('#cal') || el.type === 'checkbox' && el.id !== 'hprate') continue;
+  el.addEventListener('input', () => {
+    if (el.id === 'eprice' || el.id === 'gprice') rateMsg('Using your typed rate.');
+    if (modelKeys.includes(el.id) && !S.models.some(m => m.id === $('model').value)) { $('model').value = 'custom'; showSrc(null); }
+    render();
+  });
+}
+$('go').onclick = lookup; $('zip').onkeydown = e => { if (e.key === 'Enter') lookup(); }; $('eiago').onclick = eia;
+$('save').onclick = () => {
+  const n = $('newname').value.trim(); if (!n) return; const I = inputs(), cl = a => a.map(v => isFinite(v) ? v : null), id = 'my-' + Date.now();
+  S.models.unshift({ id, n, c: cl(I.c), q: cl(I.q), cmin: cl(I.cm), qmin: cl(I.qm), s: 'Saved by you.' });
+  fillSelects(); setModel(id); $('newname').value = ''; persist(); render();
+};
+$('del').onclick = () => { S.models = S.models.filter(m => m.id !== $('model').value); fillSelects(); setModel(D.models[0].id); persist(); render(); };
+new ResizeObserver(() => draw(inputs(), crossover(rateAt(ymd(new Date()), inputs()), inputs(), wx && wx.current ? wx.current.relative_humidity_2m : NaN))).observe($('fig'));
+const fro = new ResizeObserver(drawFit); fro.observe($('fitfig'));
+
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+if (!standalone) $('installhint').textContent = /iphone|ipad/i.test(navigator.userAgent) ? 'Install: tap Share, then Add to Home Screen.' : 'Install: use your browser menu\'s "Install app" or "Add to Home screen".';
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+
+$('eiakey').value = LS.get('eia', '');
+load(LS.get('profile', null));
+render();
+if ($('zip').value) lookup();
+}

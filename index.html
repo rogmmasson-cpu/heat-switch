@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Gas or heat pump</title>
+<meta name="claude:search" content="A dual-fuel heating calculator and installable web app that decides, hour by hour, whether a gas boiler or an air-source heat pump is cheaper to run. It uses utility rates with a dated rate calendar, boiler efficiency, a heat pump's part-load COP curve with a defrost penalty, and a 7-day weather forecast, and it can fit a house's heat loss from an Emporia energy monitor export.">
+<meta name="description" content="Hour-by-hour call on whether a heat pump or gas boiler is cheaper to run, from your rates, equipment and the forecast.">
+<meta name="theme-color" content="#0a7c76">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Heat switch">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: an engineer's control panel — calm, exact, one clear verdict.
+   IDEA: a dual-fuel switchover controller: the forecast strip shows which fuel is "on" each hour.
+   PICTURE: 7-day temperature line over bands colored teal (heat pump) or flame (gas), crossover line drawn across.
+   COLOUR and TYPE: white ground, ink text, teal for heat pump, flame for gas; Archivo + Inter.
+   LAYOUT: verdict + chart first, inputs in cards, house-data fit, daily table, method last. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1316);--ink:light-dark(#14202b,#e8eef2);--mut:light-dark(#5b6873,#97a6b0);--line:light-dark(#dfe5ea,#26323a);--card:light-dark(#f4f7f9,#151d22);--hp:light-dark(#0a7c76,#3cc4ba);--hpb:light-dark(#d6f1ee,#0f3633);--gas:light-dark(#d9480f,#ff8a4c);--gasb:light-dark(#fde3d4,#40210f);--warn:light-dark(#9a6700,#e3b341)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+h1,h2,h3{font-family:Archivo,Inter,sans-serif;line-height:1.08;margin:0;text-wrap:balance}
+.band{padding:clamp(22px,4vw,48px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+.fig{position:relative;min-height:300px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.scroll{overflow-x:auto}small,.mut{color:var(--mut)}a{color:var(--hp)}
+input,select,button{font:inherit;font-size:16px;color:var(--ink)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mut)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<style>
+.top{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:baseline;justify-content:space-between;margin-bottom:18px}
+.top h1{font-size:clamp(30px,4.4vw,46px);font-weight:800}
+.where{color:var(--mut)}
+.verdict{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:24px;align-items:stretch}
+@media(max-width:860px){.verdict{grid-template-columns:minmax(0,1fr)}}
+.call{border-radius:14px;padding:22px;background:var(--hpb);display:flex;flex-direction:column;gap:14px}
+.call.gas{background:var(--gasb)}
+.call .now{font-size:14px;color:var(--mut)}
+.call .big{font:800 clamp(34px,5vw,48px)/1.02 Archivo,sans-serif;color:var(--hp)}
+.call.gas .big{color:var(--gas)}
+.kv{display:grid;grid-template-columns:1fr auto;gap:6px 12px;font-size:15px}
+.kv b{font-weight:600;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.chartbox{border:1px solid var(--line);border-radius:14px;padding:14px 14px 8px}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--mut);margin-top:6px}
+.sw{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:5px}
+.note{font-size:14px;color:var(--warn);margin-top:8px}
+#tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;padding:6px 8px;border-radius:6px;display:none;white-space:nowrap;z-index:2}
+</style>
+<section class="band"><div class="wrap">
+  <div class="top"><h1>Gas or heat pump?</h1><div class="where" id="where">Enter a ZIP code below</div></div>
+  <div class="verdict">
+    <div class="call" id="call">
+      <div class="now" id="nowlbl">Right now</div>
+      <div class="big" id="verdict">—</div>
+      <div class="kv" id="kv"></div>
+    </div>
+    <div class="chartbox">
+      <div class="fig" id="fig"><svg id="svg" role="img" aria-label="7-day outdoor temperature forecast with the cheaper fuel shaded each hour"></svg><div id="tip"></div></div>
+      <div class="legend"><span><i class="sw" style="background:var(--hpb);outline:1px solid var(--hp)"></i>Heat pump cheaper</span><span><i class="sw" style="background:var(--gasb);outline:1px solid var(--gas)"></i>Gas cheaper</span><span><i class="sw" style="background:var(--ink);height:3px"></i>Outdoor temp</span><span><i class="sw" style="border-top:2px dashed var(--mut);height:0;border-radius:0"></i>Crossover now</span><span id="shortlg" hidden><i class="sw" style="background:var(--warn)"></i>Heat pump short of load</span></div>
+      <div class="note" id="wxnote" hidden></div>
+    </div>
+  </div>
+</div></section>
+
+<style>
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}
+.card{background:var(--card);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:12px}
+.card h2{font-size:20px;font-weight:700}
+label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--mut)}
+input,select{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;min-height:44px;width:100%}
+input:focus-visible,select:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var(--hp);outline-offset:2px}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:10px}
+.inline{display:flex;gap:8px;align-items:end;flex-wrap:wrap}.inline>label{flex:1 1 140px}
+button{min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--hp);background:var(--hp);color:#fff;font-weight:600;cursor:pointer}
+button.ghost{background:transparent;color:var(--hp)}button.sm{min-height:36px;padding:0 10px;font-size:14px}
+.chk{flex-direction:row;align-items:center;gap:10px;color:var(--ink)}.chk input{width:22px;min-height:22px}
+.hint{font-size:13px;color:var(--mut);margin:0}
+details summary{cursor:pointer;color:var(--hp);font-size:14px;min-height:32px;padding-top:4px}
+details[open]>summary{margin-bottom:8px}
+.cal{display:grid;gap:8px}.cal .r{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr) auto;gap:6px;align-items:end}
+.cal input{min-height:40px;padding:8px}
+.sub{font-size:13px;color:var(--mut);margin:4px 0 0}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap grid">
+  <div class="card">
+    <h2>Location and weather</h2>
+    <div class="inline"><label>ZIP code<input id="zip" inputmode="numeric" maxlength="5" autocomplete="postal-code"></label><button id="go">Look up</button></div>
+    <label>Outdoor temp override (°F)<input id="tman" type="number" step="1" placeholder="blank = live weather"></label>
+    <p class="hint" id="locmsg">Weather: Open-Meteo hourly forecast. ZIP lookup: Zippopotam.us.</p>
+  </div>
+
+  <div class="card">
+    <h2>Rates</h2>
+    <label>Electric utility<select id="eutil"></select></label>
+    <label class="chk"><input type="checkbox" id="hprate">On the winter heat pump rate (Nov–Apr)</label>
+    <label>Gas utility<select id="gutil"></select></label>
+    <div class="row">
+      <label>Electric $/kWh<input id="eprice" type="number" step="0.00001"></label>
+      <label>Gas $/therm<input id="gprice" type="number" step="0.0001"></label>
+    </div>
+    <p class="hint" id="ratemsg"></p>
+    <details id="caldet"><summary>Rate calendar (upcoming changes)</summary>
+      <p class="hint">Rates above apply until the first change below. Each row sets the rates from that date on; leave a price blank to keep the previous one. Massachusetts changes: Jan 1 electric delivery, Feb 1 electric supply, May 1 heat pump rate ends and gas summer rate, Nov 1 winter rates.</p>
+      <div class="cal" id="cal"></div>
+      <button class="ghost sm" id="caladd" type="button">Add a rate change</button>
+    </details>
+    <details><summary>Rates outside Massachusetts (EIA lookup)</summary>
+      <p class="hint">Pulls the latest monthly state-average residential price from the U.S. Energy Information Administration. Needs a free key from eia.gov/opendata. State averages include fixed charges, so they run higher than your true per-unit price.</p>
+      <div class="inline"><label>EIA API key<input id="eiakey" autocomplete="off"></label><button class="ghost" id="eiago" type="button">Fetch</button></div>
+    </details>
+  </div>
+
+  <div class="card">
+    <h2>Heat pump</h2>
+    <label>Model<select id="model"></select></label>
+    <p class="sub">COP and max output (Btu/h) at full capacity</p>
+    <div class="row">
+      <label>COP 5°F<input id="c5" type="number" step="0.01"></label>
+      <label>COP 17°F<input id="c17" type="number" step="0.01"></label>
+      <label>COP 47°F<input id="c47" type="number" step="0.01"></label>
+    </div>
+    <div class="row">
+      <label>Max 5°F<input id="q5" type="number" step="100" placeholder="opt."></label>
+      <label>Max 17°F<input id="q17" type="number" step="100" placeholder="opt."></label>
+      <label>Max 47°F<input id="q47" type="number" step="100" placeholder="opt."></label>
+    </div>
+    <details><summary>Part-load and defrost</summary>
+      <p class="hint">From the NEEP listing's "min" column. With a heat load set, COP is interpolated between minimum and maximum output for each hour's load; below minimum output the unit cycles and loses about a quarter of the gap. Leave blank to use the full-capacity COP.</p>
+      <div class="row">
+        <label>Min COP 5°F<input id="cm5" type="number" step="0.01"></label>
+        <label>Min COP 17°F<input id="cm17" type="number" step="0.01"></label>
+        <label>Min COP 47°F<input id="cm47" type="number" step="0.01"></label>
+      </div>
+      <div class="row">
+        <label>Min Btu/h 5°F<input id="qm5" type="number" step="100"></label>
+        <label>Min Btu/h 17°F<input id="qm17" type="number" step="100"></label>
+        <label>Min Btu/h 47°F<input id="qm47" type="number" step="100"></label>
+      </div>
+      <label>Peak defrost penalty (%)<input id="defrost" type="number" step="1"></label>
+      <p class="hint">Frost builds fastest between about 25 and 45°F in humid air. The penalty peaks at 35°F and scales with relative humidity above 60%. It's an approximation; set 0 to turn it off.</p>
+    </details>
+    <label>Field derate on COP (%)<input id="derate" type="number" step="1"></label>
+    <p class="hint" id="modelsrc"></p>
+    <details><summary>Save these numbers as a model</summary>
+      <p class="hint">Find your model on the <a href="https://ashp.neep.org/" target="_blank" rel="noopener">NEEP cold-climate heat pump list</a>, enter its numbers above, then save it. Saved models travel with your profile.</p>
+      <div class="inline"><label>Model name<input id="newname" placeholder="e.g. Mitsubishi MXZ-3C30NAHZ2"></label><button class="ghost" id="save" type="button">Save</button></div>
+      <button class="ghost sm" id="del" type="button" hidden>Delete selected saved model</button>
+    </details>
+  </div>
+
+  <div class="card">
+    <h2>Boiler and house</h2>
+    <label>Boiler efficiency (%)<input id="eff" type="number" step="0.1"></label>
+    <p class="hint">Use seasonal efficiency if you know it. A non-condensing boiler's EnergyGuide AFUE is a fair starting point; an oversized one does somewhat worse.</p>
+    <div class="row">
+      <label>Design load (Btu/h)<input id="dload" type="number" step="100" placeholder="optional"></label>
+      <label>At design temp (°F)<input id="dtemp" type="number" step="1"></label>
+      <label>Balance point (°F)<input id="tbal" type="number" step="1"></label>
+    </div>
+    <p class="hint">With a heat load, the app prices the week in dollars, uses part-load COP, and flags hours the heat pump can't keep up. Fit these from your own data below.</p>
+  </div>
+
+  <div class="card">
+    <h2>Profile</h2>
+    <p class="hint">Everything you enter is kept in this browser. Export a profile file to back it up or move it to your phone; import it on any device.</p>
+    <div class="inline"><button class="ghost" id="exp" type="button">Export profile</button><label class="ghost" style="flex:0 0 auto"><span class="hint">Import profile</span><input id="imp" type="file" accept=".json,application/json"></label></div>
+    <button class="ghost sm" id="reset" type="button">Reset to defaults</button>
+    <p class="hint" id="profmsg"></p>
+    <p class="hint" id="installhint"></p>
+  </div>
+</div></section>
+
+<style>
+.fit{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:20px}
+@media(max-width:860px){.fit{grid-template-columns:minmax(0,1fr)}}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:4px 14px;font-size:14px}
+.cols label{flex-direction:row;align-items:center;gap:8px;color:var(--ink);font-size:14px}.cols input{width:20px;min-height:20px}
+.res{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px}
+.res div{border:1px solid var(--line);border-radius:12px;padding:10px 12px}.res b{display:block;font:700 22px/1.1 Archivo,sans-serif}
+#fitfig{min-height:280px}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap">
+  <div class="card" style="background:transparent;border:1px solid var(--line)">
+    <h2>Fit your house from Emporia data</h2>
+    <div class="fit">
+      <div style="display:flex;flex-direction:column;gap:12px">
+        <p class="hint">Upload an Emporia Vue export (the 1H or 1DAY .csv). The app pulls hourly outdoor temperatures for the same dates, turns heat pump kWh into delivered heat with the COP curve above, adds heat from indoor circuits, and fits heat loss per °F. Days the heat pump was off are skipped. Assumes the boiler did no space heating over the period.</p>
+        <label>Emporia CSV<input id="emp" type="file" accept=".csv,text/csv"></label>
+        <div id="colsbox" hidden>
+          <p class="sub">Heat pump circuits</p><div class="cols" id="hpcols"></div>
+          <p class="sub">Circuits whose energy leaves the house (EV, hot tub, outdoor loads)</p><div class="cols" id="excols"></div>
+        </div>
+        <div class="row">
+          <label>Indoor temp (°F)<input id="tin" type="number" step="0.5"></label>
+          <label>Indoor load as heat (%)<input id="gainpct" type="number" step="5" value="80"></label>
+        </div>
+        <label>Weather CSV (optional)<input id="wxfile" type="file" accept=".csv,text/csv"></label>
+        <p class="hint">Only needed if the automatic weather download fails. Use an Open-Meteo hourly CSV with temperature in °F.</p>
+        <button id="fitgo" type="button" disabled>Fit heat loss</button>
+        <p class="hint" id="fitmsg"></p>
+      </div>
+      <div>
+        <div class="res" id="fitres"></div>
+        <div class="fig" id="fitfig"><svg id="fitsvg" role="img" aria-label="Daily heat delivered against outdoor temperature, with fitted heat-loss line"></svg></div>
+        <button class="ghost" id="fitapply" type="button" hidden>Use these results in the calculator</button>
+      </div>
+    </div>
+  </div>
+</div></section>
+
+<style>
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:10px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}th{font-size:13px;color:var(--mut);font-weight:500}
+.sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px;margin:14px 0}
+.sum div{border:1px solid var(--line);border-radius:12px;padding:12px 14px}.sum b{display:block;font:700 24px/1.1 Archivo,sans-serif}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2 style="font-size:26px">Next 7 days</h2>
+  <div class="sum" id="sum"></div>
+  <div class="scroll"><table class="stack" id="days"><thead><tr><th>Day</th><th>Low / high</th><th>Heat pump hrs</th><th>Gas hrs</th><th>Smart cost</th><th>All-gas cost</th><th>Rates</th></tr></thead><tbody></tbody></table></div>
+</div></section>
+
+<style>.method{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:24px}.method h3{font-size:18px;margin-bottom:6px}.method p,.method li{font-size:15px;max-width:68ch}</style>
+<section class="band" style="padding-top:0"><div class="wrap method">
+  <div>
+    <h3>How the call is made</h3>
+    <p>Cost of delivered heat, per million Btu: gas = $/therm ÷ boiler efficiency × 10; heat pump = $/kWh × 293.07 ÷ COP. The heat pump wins when its COP beats the break-even COP = $/kWh × 29.307 × efficiency ÷ $/therm, using the rates in force on that hour's date.</p>
+    <p>COP at each hour is interpolated between the 5, 17 and 47°F points (never below 1.0). With a heat load and minimum-output data, it moves between minimum- and maximum-output COP with the hour's load. A defrost penalty and the field derate are then applied.</p>
+    <p>Use per-unit prices: supply plus delivery, without the monthly customer charge. Pump and fan power aren't counted separately.</p>
+  </div>
+  <div>
+    <h3>Data and sources</h3>
+    <ul>
+      <li>Massachusetts rates: DOER/DPU "Guide to household heating costs," winter 2026–27.</li>
+      <li>Heat pump data: NEEP cold-climate heat pump list; Vermont DPS 2017 ccASHP evaluation; ENERGY STAR 2019–20 Emerging Technology Award list (air-to-water); Fujitsu catalog.</li>
+      <li>Weather: Open-Meteo forecast and historical-forecast APIs. ZIP: Zippopotam.us. Utility hint: NREL utility rates API. State averages: EIA.</li>
+    </ul>
+  </div>
+</div></section>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
