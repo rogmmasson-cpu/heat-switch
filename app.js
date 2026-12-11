@@ -535,6 +535,142 @@ $('imp').onchange = async e => {
 };
 $('reset').onclick = () => { load(null); persist(); $('profmsg').textContent = 'Reset to defaults.'; render(); };
 
+/* ---------- one-page PDF report ---------- */
+const JSPDF = 'https://cdn.jsdelivr.net/npm/jspdf@4.2.1/dist/jspdf.umd.min.js';
+let jspdfP = null;
+const pdfTxt = t => String(t).replace(/−/g, '-').replace(/[≈~]/g, 'about ').replace(/[⚠✓✕]/g, '').replace(/→/g, '->').replace(/×/g, 'x').replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
+const fmtHr = t => new Date(t).toLocaleString(undefined, { weekday: 'short', hour: 'numeric' });
+function windows(H, I, test) { // contiguous runs of hours where test() is true
+  const out = []; let cur = null;
+  H.forEach((h, i) => {
+    const k = hourCalc(h, I);
+    if (test(k, h)) { if (!cur) cur = { a: h, b: h, lo: h.T }; else { cur.b = h; cur.lo = Math.min(cur.lo, h.T); } }
+    else if (cur) { out.push(cur); cur = null; }
+  });
+  if (cur) out.push(cur);
+  return out;
+}
+async function makeReport() {
+  const btn = $('pdfgo'); btn.disabled = true; btn.textContent = 'Building PDF…';
+  try {
+    if (!jspdfP) jspdfP = new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = JSPDF; sc.onload = ok; sc.onerror = () => { jspdfP = null; no(new Error('Could not load the PDF library. Check your connection.')); }; document.head.appendChild(sc); });
+    await jspdfP;
+    const I = inputs(), H = hours();
+    if (!H.length) throw new Error('Load the forecast first (look up your ZIP code).');
+    const doc = new window.jspdf.jsPDF({ unit: 'pt', format: 'letter' }), PW = 612, M = 36, CW = PW - 2 * M;
+    const C = { ink: [20, 32, 43], mut: [91, 104, 115], line: [223, 229, 234], hp: [10, 124, 118], hpb: [214, 241, 238], gas: [217, 72, 15], gasb: [253, 227, 212], warn: [154, 103, 0] };
+    const col = c => doc.setTextColor(...C[c]), fill = c => doc.setFillColor(...C[c]), stroke = c => doc.setDrawColor(...C[c]);
+    const T = (str, x, y, o = {}) => { doc.setFont('helvetica', o.b ? 'bold' : 'normal'); doc.setFontSize(o.s || 9); col(o.c || 'ink'); doc.text(pdfTxt(str), x, y, { align: o.a || 'left', maxWidth: o.w }); };
+    const today = ymd(new Date()), R0 = rateAt(today, I);
+    const first = new Date(H[0].t), last = new Date(H[H.length - 1].t);
+    const span = `${first.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} - ${last.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`;
+    let y = M + 14;
+    T('Heating plan: gas boiler or heat pump', M, y, { s: 18, b: true });
+    y += 14;
+    T(`${S.place || ''} ${$('zip').value}  |  forecast ${span}  |  made ${new Date().toLocaleString()}`, M, y, { s: 8.5, c: 'mut' });
+    y += 10;
+    // right now
+    const man = num('tman'), Tn = isFinite(man) ? man : wx && wx.current ? wx.current.temperature_2m : NaN, RHn = wx && wx.current ? wx.current.relative_humidity_2m : NaN;
+    const Ln = loadAt(Tn, I), cN = cop(Tn, I, Ln, RHn), bk = breakeven(R0, I), xo = crossover(R0, I, RHn), nowHP = cN >= bk;
+    fill(nowHP ? 'hpb' : 'gasb'); doc.roundedRect(M, y, CW, 46, 6, 6, 'F');
+    T('Right now', M + 12, y + 16, { s: 8, c: 'mut' });
+    T(nowHP ? 'Run the heat pump' : 'Run the gas boiler', M + 12, y + 35, { s: 17, b: true, c: nowHP ? 'hp' : 'gas' });
+    const nowFacts = [[`${Math.round(Tn)}°F outside`, `COP ${f2(cN)}`], [`Break-even COP ${f2(bk)}`, `Crossover ${xo == null ? 'none' : Math.round(xo) + '°F'}`], [`HP heat $${(R0.E * 293.07 / cN).toFixed(2)}/MMBtu`, `Gas heat $${(R0.G / I.eff * 10).toFixed(2)}/MMBtu`]];
+    nowFacts.forEach((p, i) => { const x = M + 205 + i * 112; T(p[0], x, y + 20, { s: 8.5 }); T(p[1], x, y + 33, { s: 8.5 }); });
+    y += 58;
+    // week costs
+    const days = {}, W = { allGas: 0, allHP: 0, smart: 0, thermsGas: 0, kwhHP: 0, thermsBack: 0, smKwh: 0, smTherms: 0, heat: 0 };
+    for (const h of H) {
+      const k = hourCalc(h, I), c = hourCost(k, h, I), d = days[k.day] || (days[k.day] = { lo: 99, hi: -99, hp: 0, g: 0, allGas: 0, allHP: 0, smart: 0, n: 0, R: k.R, short: 0 });
+      d.lo = Math.min(d.lo, h.T); d.hi = Math.max(d.hi, h.T); d.n++; k.useHP ? d.hp++ : d.g++; if (k.short && k.useHP) d.short++;
+      if (c) { for (const key of Object.keys(W)) if (key in c) W[key] += c[key]; d.allGas += c.allGas; d.allHP += c.allHP; d.smart += c.smart; }
+    }
+    const hasL = I.load > 0;
+    T(`Heating cost forecast, next ${(H.length / 24).toFixed(1)} days`, M, y + 4, { s: 11, b: true }); y += 12;
+    if (hasL) {
+      const bw = (CW - 24) / 4, boxes = [['gasb', 'gas', 'Gas boiler only', usd(W.allGas), `${W.thermsGas.toFixed(1)} therms`], ['hpb', 'hp', 'Heat pump only', usd(W.allHP), `${Math.round(W.kwhHP)} kWh${W.thermsBack > 0.05 ? ` + ${W.thermsBack.toFixed(1)} th backup` : ''}`],
+        ['line', 'ink', 'Switching hour by hour', usd(W.smart), `${Math.round(W.smKwh)} kWh + ${W.smTherms.toFixed(1)} therms`], ['line', 'ink', `Saved vs. ${W.allHP <= W.allGas ? 'gas only' : 'heat pump only'}`, usd(Math.max(W.allGas, W.allHP) - W.smart), `${((Math.max(W.allGas, W.allHP) - W.smart) / Math.max(W.allGas, W.allHP) * 100).toFixed(0)}% lower`]];
+      boxes.forEach((b, i) => { const x = M + i * (bw + 8); if (b[0] === 'line') { stroke('line'); doc.setLineWidth(1); doc.roundedRect(x, y, bw, 50, 5, 5, 'S'); } else { fill(b[0]); doc.roundedRect(x, y, bw, 50, 5, 5, 'F'); }
+        T(b[2], x + 9, y + 13, { s: 7.5, c: 'mut' }); T(b[3], x + 9, y + 32, { s: 16, b: true, c: b[1] }); T(b[4], x + 9, y + 44, { s: 7.5, c: 'mut' }); });
+      y += 60;
+    } else { T('Add a design load (or fit it from Emporia data) to price the week in dollars.', M, y + 10, { c: 'warn' }); y += 22; }
+    // forecast chart
+    const ch = 118, pl = 26, x0 = M + pl, cw = CW - pl, Ts = H.map(h => h.T);
+    let lo = Math.min(...Ts, xo != null && xo > -30 ? xo : 99), hi = Math.max(...Ts, xo != null && xo > -30 ? xo : -99);
+    lo = Math.floor((lo - 3) / 5) * 5; hi = Math.ceil((hi + 3) / 5) * 5;
+    const X = i => x0 + i / (H.length - 1) * cw, Y = t => y + (hi - t) / (hi - lo) * ch, bw = cw / (H.length - 1);
+    H.forEach((h, i) => { const k = hourCalc(h, I); fill(k.useHP ? 'hpb' : 'gasb'); doc.rect(X(i) - bw / 2, y, bw + 0.4, ch, 'F'); if (k.short && k.useHP) { fill('warn'); doc.rect(X(i) - bw / 2, y + ch - 3, bw + 0.4, 3, 'F'); } });
+    stroke('line'); doc.setLineWidth(0.5);
+    for (let t = lo; t <= hi; t += (hi - lo > 40 ? 10 : 5)) { doc.line(x0, Y(t), x0 + cw, Y(t)); T(`${t}°`, x0 - 4, Y(t) + 3, { s: 7, c: 'mut', a: 'right' }); }
+    H.forEach((h, i) => { if (h.t.slice(11, 13) === '00') { stroke('line'); doc.line(X(i), y, X(i), y + ch); if (i < H.length - 12) T(new Date(h.t).toLocaleDateString(undefined, { weekday: 'short' }), X(i) + 3, y + ch + 10, { s: 7.5, c: 'mut' }); } });
+    if (xo != null && xo > lo && xo < hi) { stroke('mut'); doc.setLineWidth(0.8); doc.setLineDashPattern([3, 2], 0); doc.line(x0, Y(xo), x0 + cw, Y(xo)); doc.setLineDashPattern([], 0); T(`crossover ${Math.round(xo)}°F`, x0 + cw - 3, Y(xo) - 3, { s: 7, c: 'mut', a: 'right' }); }
+    stroke('ink'); doc.setLineWidth(1.3); for (let i = 1; i < H.length; i++) doc.line(X(i - 1), Y(H[i - 1].T), X(i), Y(H[i].T));
+    y += ch + 16;
+    fill('hpb'); doc.rect(M, y - 6, 8, 8, 'F'); T('Heat pump cheaper', M + 11, y + 1, { s: 7.5, c: 'mut' });
+    fill('gasb'); doc.rect(M + 92, y - 6, 8, 8, 'F'); T('Gas cheaper', M + 103, y + 1, { s: 7.5, c: 'mut' });
+    stroke('ink'); doc.setLineWidth(1.3); doc.line(M + 162, y - 2, M + 174, y - 2); T('Outdoor temperature (hourly forecast)', M + 178, y + 1, { s: 7.5, c: 'mut' });
+    y += 14;
+    // daily table with decisions
+    const gasWin = windows(H, I, k => !k.useHP), shortWin = windows(H, I, k => k.useHP && k.short);
+    const cols = [['Day', 0, 'left'], ['Low / high', 92, 'left'], ['HP hrs', 168, 'right'], ['Gas hrs', 206, 'right'], ['Switching', 262, 'right'], ['Gas only', 316, 'right'], ['HP only', 368, 'right'], ['Decision', 382, 'left']];
+    fill('line'); doc.rect(M, y, CW, 14, 'F'); cols.forEach(c => T(c[0], M + 4 + c[1], y + 10, { s: 7.5, b: true, c: 'mut', a: c[2] }));
+    y += 14;
+    Object.entries(days).forEach(([d, D2], i) => {
+      const dt = new Date(d + 'T12:00'), dayWins = gasWin.filter(w => w.a.t.slice(0, 10) <= d && w.b.t.slice(0, 10) >= d);
+      const hr = t => new Date(t).toLocaleTimeString(undefined, { hour: 'numeric' }).replace(':00', '').replace(/\s/g, ' ');
+      const dec = D2.g === 0 ? 'Heat pump all day' : D2.hp === 0 ? 'Gas boiler all day' : 'Gas ' + dayWins.map(w => `${w.a.t.slice(0, 10) < d ? '12 AM' : hr(w.a.t)}-${w.b.t.slice(0, 10) > d ? '12 AM' : hr(new Date(w.b.t).getTime() + 3600e3)}`).join(', ') + '; heat pump otherwise';
+      doc.setFontSize(7.5); const dl = doc.splitTextToSize(pdfTxt(dec + (D2.short ? ` (heat pump short ${D2.short}h)` : '')), CW - 390), rh = Math.max(15, dl.length * 9 + 6);
+      const rowY = y + 11;
+      T(`${dt.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}${D2.n < 24 ? ` (${D2.n}h)` : ''}`, M + 4, rowY, { s: 8 });
+      T(`${Math.round(D2.lo)}° / ${Math.round(D2.hi)}°`, M + 96, rowY, { s: 8 });
+      T(String(D2.hp), M + 172, rowY, { s: 8, a: 'right' }); T(String(D2.g), M + 210, rowY, { s: 8, a: 'right' });
+      T(hasL ? usd(D2.smart) : '-', M + 266, rowY, { s: 8, a: 'right', b: true }); T(hasL ? usd(D2.allGas) : '-', M + 320, rowY, { s: 8, a: 'right' }); T(hasL ? usd(D2.allHP) : '-', M + 372, rowY, { s: 8, a: 'right' });
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); col(D2.g ? 'gas' : 'hp'); doc.text(dl, M + 386, rowY, { lineHeightFactor: 1.2 });
+      stroke('line'); doc.setLineWidth(0.5); doc.line(M, y + rh, M + CW, y + rh);
+      y += rh;
+    });
+    y += 14;
+    // decisions to make
+    T('Decisions to make', M, y, { s: 11, b: true }); y += 6;
+    const dec = [];
+    if (!gasWin.length) dec.push(`Leave the heat pump on all week. It is cheaper than gas every forecast hour; the coldest hour is ${Math.round(Math.min(...Ts))}°F against a ${xo == null ? 'n/a' : Math.round(xo) + '°F'} crossover.`);
+    else dec.push(`Switch to the gas boiler during: ${gasWin.slice(0, 6).map(w => `${fmtHr(w.a.t)} - ${fmtHr(new Date(new Date(w.b.t).getTime() + 3600e3))} (low ${Math.round(w.lo)}°F)`).join('; ')}${gasWin.length > 6 ? '; and more' : ''}. Back to the heat pump above ${Math.round(xo)}°F.`);
+    if (xo != null) dec.push(`Set any outdoor-temperature lockout or dual-fuel switchover to about ${Math.round(xo)}°F at current rates (break-even COP ${f2(bk)}).`);
+    if (shortWin.length) dec.push(`The heat pump can't carry the full load during ${shortWin.slice(0, 3).map(w => `${fmtHr(w.a.t)} - ${fmtHr(new Date(new Date(w.b.t).getTime() + 3600e3))}`).join('; ')}: keep the boiler available as backup.`);
+    if (hasL) {
+      const base = isFinite(I.tin) ? I.tin : 68, B = scenario(I, () => 0), m1 = scenario(I, () => -1);
+      const dayT = isFinite(num('tday')) ? num('tday') : base, nightT = isFinite(num('tnight')) ? num('tnight') : dayT;
+      let t = `Thermostat: each 1°F lower all week saves about ${usd(B.smart - m1.smart)}.`;
+      if (dayT !== base || nightT !== base) {
+        const nf = isFinite(num('nfrom')) ? num('nfrom') : 22, nt = isFinite(num('nto')) ? num('nto') : 6, isN = hr => nf > nt ? (hr >= nf || hr < nt) : (hr >= nf && hr < nt);
+        const P = scenario(I, h => (isN(+h.t.slice(11, 13)) ? nightT : dayT) - base);
+        t += ` Your plan (${dayT}°F day, ${nightT}°F night) changes the week by ${(P.smart - B.smart < 0 ? '-' : '+')}${usd(Math.abs(P.smart - B.smart))} vs. a steady ${base}°F.`;
+      }
+      dec.push(t);
+    }
+    const soon = [...D.rateDates].map(r => { const yy = new Date().getFullYear(); let d = `${yy}-${r.d}`; if (d <= today) d = `${yy + 1}-${r.d}`; return { d, what: r.what }; }).sort((a, b) => a.d < b.d ? -1 : 1).filter(r => (new Date(r.d) - new Date()) / 864e5 <= 45);
+    soon.forEach(r => { const has = S.calendar.some(c => c.d === r.d && (c.e != null || c.g != null)); dec.push(`${new Date(r.d + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}: ${r.what}. ${has ? 'New rates are in the rate calendar.' : 'Enter the new rates in the rate calendar when your utility publishes them.'}`); });
+    if (!isFinite(man) && Math.min(...Ts) < 20) dec.push(`The forecast dips to ${Math.round(Math.min(...Ts))}°F: after it passes, refit the house model with a fresh Emporia export to firm up the heat load in cold weather.`);
+    doc.setFontSize(8.5);
+    dec.forEach(dtext => {
+      const lines = doc.splitTextToSize(pdfTxt(dtext), CW - 14);
+      if (y + lines.length * 11 > 760) return;
+      fill('hp'); doc.circle(M + 3, y + 7.5, 1.8, 'F');
+      doc.setFont('helvetica', 'normal'); col('ink'); doc.text(lines, M + 11, y + 10);
+      y += lines.length * 11 + 3;
+    });
+    // footer: assumptions
+    const foot = `Rates: $${R0.E.toFixed(4)}/kWh, $${R0.G.toFixed(3)}/therm (per-unit, customer charges excluded; calendar changes applied by day). Boiler ${(I.eff * 100).toFixed(1)}% efficient. Heat pump: ${(allModels().find(m => m.id === $('model').value) || { n: 'custom' }).n}, COP ${I.c.map(x => isFinite(x) ? x : '-').join('/')} at 5/17/47°F${I.der ? `, ${num('derate')}% derate` : ''}${I.dfr ? `, up to ${num('defrost')}% defrost penalty` : ''}. House: ${hasL ? `${Math.round(I.load).toLocaleString()} Btu/h at ${I.dt}°F, no heat above ${I.tb}°F, model indoor ${I.tin}°F` : 'no heat load set'}. Weather: Open-Meteo hourly forecast. Estimates, not a bill.`;
+    stroke('line'); doc.setLineWidth(0.5); doc.line(M, 756, PW - M, 756);
+    doc.setFontSize(6.8); col('mut'); doc.text(doc.splitTextToSize(pdfTxt(foot), CW), M, 765);
+    const name = `Heating plan ${today}.pdf`;
+    try { doc.save(name); } catch (e) { window.open(doc.output('bloburl'), '_blank'); }
+    btn.textContent = 'PDF saved ✓';
+  } catch (e) { btn.textContent = 'Download one-page PDF'; $('pdfmsg').textContent = e.message; }
+  setTimeout(() => { btn.disabled = false; btn.textContent = 'Download one-page PDF'; }, 2500);
+}
+$('pdfgo').onclick = makeReport;
+
 /* ---------- readers: bills, boiler tag, COP helper ---------- */
 const R = window.HSReader;
 const engine = () => $('engine').value;
