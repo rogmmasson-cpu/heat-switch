@@ -90,6 +90,15 @@ window.HS_DATA = {
     victorian: { n: 'Victorian / complex', s: 2.2, h: 20, roof: 1.15, per: 1.18, N: 16 }
   },
   foundations: { bsmt: { n: 'Unheated basement', perFt2: 0.05 }, hbsmt: { n: 'Heated basement', perFt: 1.0, vol: 7 }, slab: { n: 'Slab on grade', perFt: 0.6 }, crawl: { n: 'Vented crawlspace', perFt2: 0.12 } },
+  // Backup / alternative heat sources. btu = heat content per unit; eff = typical seasonal efficiency; price = MA default.
+  // Oil and propane prices: MA DOER weekly dealer survey (Nov 2026). Wood: air-dried mixed hardwood, ~22 MMBtu per full cord.
+  fuels: {
+    gas:     { n: 'gas boiler', N: 'Gas boiler', s: 'gas', S: 'Gas', unit: 'therm', units: 'therms', btu: 100000, eff: 82, price: null, run: 'Run the gas boiler' },
+    oil:     { n: 'oil burner', N: 'Oil burner', s: 'oil', S: 'Oil', unit: 'gallon', units: 'gallons', btu: 138500, eff: 83, price: 5.66, run: 'Run the oil burner' },
+    propane: { n: 'propane boiler', N: 'Propane boiler', s: 'propane', S: 'Propane', unit: 'gallon', units: 'gallons', btu: 91500, eff: 85, price: 3.99, run: 'Run the propane boiler' },
+    wood:    { n: 'wood stove', N: 'Wood stove', s: 'wood', S: 'Wood', unit: 'cord', units: 'cords', btu: 22000000, eff: 70, price: 375, run: 'Use the wood stove' },
+    resist:  { n: 'electric baseboard', N: 'Electric baseboard', s: 'baseboard', S: 'Baseboard', unit: 'kWh', units: 'kWh', btu: 3412, eff: 100, price: null, run: 'Run the baseboard heat' }
+  },
   // Body heat (sensible) per person, Btu/h. Awake: Manual J's 230 per person. Asleep: about 70% of that (metabolic rate drops in sleep).
   // Children: 75% of an adult (ASHRAE occupant tables). Schedule: asleep 10 PM–6 AM; weekdays adults who work away are out 8 AM–5 PM,
   // children are at school 8 AM–3 PM; weekends everyone is home 80% of waking hours.
@@ -98,7 +107,7 @@ window.HS_DATA = {
   defaults: {
     zip:'', tman:'', eutil:'ma-es-e', gutil:'nstar', hprate:true, eprice:'', gprice:'',
     model:'fuj-24', c5:'', c17:'', c47:'', q5:'', q17:'', q47:'', cm5:'', cm17:'', cm47:'', qm5:'', qm17:'', qm47:'',
-    derate:0, defrost:8, eff:85, dload:'', dtemp:9, tbal:62, tin:68, fitcut:50, tday:'', tnight:'', nfrom:22, nto:6, hstyle:'cape', hsqft:'', hwall:'era', hwint:'era', hera:'1940', hfound:'bsmt', huwall:false, huattic:false, huwin:false, huair:false, hwin:15, hgain:1500, occA:0, occC:0, occW:0,
+    derate:0, defrost:8, eff:85, dload:'', dtemp:9, tbal:62, tin:68, fitcut:50, tday:'', tnight:'', nfrom:22, nto:6, hstyle:'cape', hsqft:'', hwall:'era', hwint:'era', hera:'1940', hfound:'bsmt', huwall:false, huattic:false, huwin:false, huair:false, hwin:15, hgain:1500, occA:0, occC:0, occW:0, fuel:'gas', fprice:'',
     calendar:[], models:[]
   }
 };

@@ -6,7 +6,7 @@ const LS = {
   get(k, d) { try { const v = localStorage.getItem('hs2_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('hs2_' + k, JSON.stringify(v)); } catch (e) {} }
 };
-const FIELDS = ['zip','tman','eutil','gutil','hprate','eprice','gprice','model','c5','c17','c47','q5','q17','q47','cm5','cm17','cm47','qm5','qm17','qm47','derate','defrost','eff','dload','dtemp','tbal','tin','fitcut','tday','tnight','nfrom','nto','hstyle','hsqft','hwall','hwint','hera','hfound','huwall','huattic','huair','hwin','hgain','occA','occC','occW'];
+const FIELDS = ['zip','tman','eutil','gutil','hprate','eprice','gprice','model','c5','c17','c47','q5','q17','q47','cm5','cm17','cm47','qm5','qm17','qm47','derate','defrost','eff','dload','dtemp','tbal','tin','fitcut','tday','tnight','nfrom','nto','hstyle','hsqft','hwall','hwint','hera','hfound','huwall','huattic','huair','hwin','hgain','occA','occC','occW','fuel','fprice'];
 const TP = [5, 17, 47];
 let S = { calendar: [], models: [], lat: null, lon: null, place: '', state: '' };
 let wx = null, emp = null, fitR = null;
@@ -15,7 +15,7 @@ let wx = null, emp = null, fitR = null;
 function snapshot() {
   const o = {};
   for (const k of FIELDS) { const el = $(k); o[k] = el.type === 'checkbox' ? el.checked : el.value; }
-  return { v: 2, inputs: o, calendar: S.calendar, models: S.models, lat: S.lat, lon: S.lon, place: S.place, state: S.state };
+  return { v: 2, inputs: o, calendar: S.calendar, models: S.models, lat: S.lat, lon: S.lon, place: S.place, state: S.state, fsave: S.fsave || {} };
 }
 function persist() { LS.set('profile', snapshot()); }
 function load(p) {
@@ -23,6 +23,7 @@ function load(p) {
   if (inp.huwin && (!p.inputs.hwint || p.inputs.hwint === 'era')) inp.hwint = 'repl';
   S.calendar = (p && p.calendar) || base.calendar.slice();
   S.models = (p && p.models) || [];
+  S.fsave = (p && p.fsave) || {};
   S.lat = p && p.lat; S.lon = p && p.lon; S.place = (p && p.place) || ''; S.state = (p && p.state) || '';
   fillSelects();
   for (const k of FIELDS) { const el = $(k); if (!el) continue; if (el.type === 'checkbox') el.checked = !!inp[k]; else el.value = inp[k] ?? ''; }
@@ -32,6 +33,7 @@ function load(p) {
   if (!anyCop) setModel(m.id); else showSrc(m);
   if (!$('eprice').value || !$('gprice').value) applyRates(); else rateMsg();
   $('where').textContent = S.place ? S.place + ' ' + $('zip').value : 'Enter a ZIP code below';
+  lastFuel = $('fuel').value; if (typeof fuelUI === 'function') fuelUI(false);
   drawCal();
 }
 
@@ -88,12 +90,21 @@ $('caladd').onclick = () => {
   S.calendar.push({ d: next, e: null, g: null }); drawCal(); persist(); render();
 };
 const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+// Backup fuel. Every cost is figured per "therm-equivalent" (100,000 Btu of fuel energy), so G is the fuel's price per 100,000 Btu.
+const FU = () => D.fuels[$('fuel').value] || D.fuels.gas;
+function fuelG(E, G) {
+  const f = FU();
+  if (f === D.fuels.gas) return G;
+  if (f === D.fuels.resist) return E * 100000 / f.btu;
+  const p = num('fprice'); return isFinite(p) ? p * 100000 / f.btu : NaN;
+}
+const fUnits = th => { const f = FU(), u = th * 100000 / f.btu; return `${f.unit === 'cord' ? u.toFixed(2) : f.unit === 'kWh' ? Math.round(u).toLocaleString() : u.toFixed(1)} ${f.units}`; };
 function rateAt(day, I) {
   let E = I.E, G = I.G;
   for (const r of [...S.calendar].filter(r => r.d).sort((a, b) => a.d < b.d ? -1 : 1)) {
     if (r.d <= day) { if (r.e != null && isFinite(r.e)) E = r.e; if (r.g != null && isFinite(r.g)) G = r.g; }
   }
-  return { E, G };
+  return { E, G: fuelG(E, G) };
 }
 
 /* ---------- physics ---------- */
@@ -237,10 +248,10 @@ function render() {
   const Q = capMax(Tn, I), short = L != null && Q != null && Q < L;
   $('call').className = 'call' + (isFinite(Tn) && isFinite(bk) && !useHP ? ' gas' : '');
   $('nowlbl').textContent = isFinite(Tn) ? `Right now · ${Math.round(Tn)}°F${isFinite(man) ? ' (your override)' : ''}${isFinite(RHn) && !isFinite(man) ? ' · ' + RHn + '% RH' : ''}` : 'Right now · waiting for a temperature';
-  $('verdict').textContent = !isFinite(Tn) || !isFinite(bk) || !isFinite(cN) ? '—' : useHP ? 'Run the heat pump' : 'Run the gas boiler';
+  $('verdict').textContent = !isFinite(Tn) || !isFinite(bk) || !isFinite(cN) ? '—' : useHP ? 'Run the heat pump' : FU().run;
   const rows = [['Heat pump COP now', f2(cN)], ['Break-even COP', f2(bk)],
     ['Crossover temp', xo == null ? 'none in range' : xo <= -30 ? 'below −30°F' : Math.round(xo) + '°F'],
-    ['Heat pump heat', usd(hpN) + '/MMBtu'], ['Gas boiler heat', usd(gas) + '/MMBtu']];
+    ['Heat pump heat', usd(hpN) + '/MMBtu'], [FU().N + ' heat', usd(gas) + '/MMBtu']];
   if (isFinite(hpN) && isFinite(gas) && isFinite(Tn)) rows.push(['Cheaper by', (Math.abs(gas - hpN) / Math.max(gas, hpN) * 100).toFixed(0) + '%']);
   if (L != null && isFinite(Tn)) rows.push(['Load now', Math.round(L).toLocaleString() + ' Btu/h']);
   if (short) rows.push(['⚠ Heat pump max', Math.round(Q).toLocaleString() + ' Btu/h, needs boiler help']);
@@ -256,7 +267,8 @@ function render() {
   }
   const warn = [];
   if (!(R.E >= 0.05 && R.E <= 0.8)) warn.push(`electric rate $${R.E}/kWh looks wrong (expected about $0.10–0.50)`);
-  if (!(R.G >= 0.5 && R.G <= 6)) warn.push(`gas rate $${R.G}/therm looks wrong (expected about $1–4)`);
+  if (FU() === D.fuels.gas && !(R.G >= 0.5 && R.G <= 6)) warn.push(`gas rate $${R.G}/therm looks wrong (expected about $1–4)`);
+  if (FU() !== D.fuels.gas && !isFinite(R.G)) warn.push(`enter a price for ${FU().s}`);
   if (!(I.eff >= 0.5 && I.eff <= 0.99)) warn.push(`boiler efficiency ${(I.eff * 100).toFixed(1)}% looks wrong (expected 50–99%)`);
   if (isFinite(man)) warn.push(`using your typed outdoor temperature of ${man}°F, not live weather`);
   $('kv').innerHTML = rows.map(r => r[0] === 'COP source' ? `<b class="wrap">COP source: ${esc(r[1])}</b>` : r[0] === 'Rates used' ? `<span>${esc(r[0])}</span><b class="rt">${esc(r[1])}</b>` : `<span>${esc(r[0])}</span><b>${esc(r[1])}</b>`).join('');
@@ -308,24 +320,24 @@ function week(I, W, days, hasL, nHours) {
     $('wknote').textContent = 'To price the week, the app needs your house\'s heat load: enter a design load in "Boiler and house", or fit it from Emporia data below.';
     return;
   }
-  const dd = Math.round(nHours / 24 * 10) / 10, cheaper = W.allHP <= W.allGas ? 'heat pump' : 'gas';
+  const dd = Math.round(nHours / 24 * 10) / 10, cheaper = W.allHP <= W.allGas ? 'heat pump' : FU().n;
   const diff = Math.abs(W.allGas - W.allHP), save = W.allGas - W.smart, saveHP = W.allHP - W.smart;
   $('wkh').textContent = `Heating cost, next ${dd} days`;
   $('wk').innerHTML = [
-    ['g', usd(W.allGas), 'Gas boiler only', `${W.thermsGas.toFixed(1)} therms`],
-    ['h', usd(W.allHP), 'Heat pump only', `${Math.round(W.kwhHP)} kWh${W.thermsBack > 0.05 ? ` + ${W.thermsBack.toFixed(1)} therms backup` : ''}`],
-    ['', usd(W.smart), 'Switching hour by hour', `${Math.round(W.smKwh)} kWh + ${W.smTherms.toFixed(1)} therms`],
+    ['g', usd(W.allGas), FU().N + ' only', fUnits(W.thermsGas)],
+    ['h', usd(W.allHP), 'Heat pump only', `${Math.round(W.kwhHP)} kWh${W.thermsBack > 0.05 ? ` + ${fUnits(W.thermsBack)} backup` : ''}`],
+    ['', usd(W.smart), 'Switching hour by hour', `${Math.round(W.smKwh)} kWh + ${fUnits(W.smTherms)}`],
     ['', usd(diff), `Saved by the ${cheaper}`, `${(diff / Math.max(W.allGas, W.allHP) * 100).toFixed(0)}% vs. the other fuel alone`]
   ].map(x => `<div class="${x[0]}"><small class="mut">${esc(x[2])}</small><b>${esc(x[1])}</b><small class="mut">${esc(x[3])}</small></div>`).join('');
   const mx = Math.max(...Object.values(days).map(d => Math.max(d.allGas, d.allHP)), 0.01);
   $('dbars').innerHTML = Object.entries(days).filter(([, d]) => d.n).map(([k, d]) => {
     const dt = new Date(k + 'T12:00');
     return `<div class="dbar"><div class="t"><b>${dt.toLocaleDateString(undefined, { weekday: 'short' })}</b> ${dt.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}<br>${Math.round(d.lo)}–${Math.round(d.hi)}°F${d.n < 24 ? ` · ${d.n}h` : ''}</div>
-      <div class="bl"><span class="bar" style="width:${(d.allGas / mx * 60).toFixed(1)}%;background:var(--gas)"></span>${usd(d.allGas)} gas</div>
+      <div class="bl"><span class="bar" style="width:${(d.allGas / mx * 60).toFixed(1)}%;background:var(--gas)"></span>${usd(d.allGas)} ${FU().s}</div>
       <div class="bl"><span class="bar" style="width:${(d.allHP / mx * 60).toFixed(1)}%;background:var(--hp)"></span>${usd(d.allHP)} heat pump</div></div>`;
   }).join('');
   $('wknote').textContent = `Heat needed: ${(W.heat / 1e6).toFixed(2)} million Btu over ${Math.round(nHours)} forecast hours, from your heat-loss model (${Math.round(I.load).toLocaleString()} Btu/h at ${I.dt}°F, no heat above ${I.tb}°F). ` +
-    `Rates follow the rate calendar for each day. Switching hour by hour saves ${usd(save)} vs. gas only and ${usd(saveHP)} vs. heat pump only. ` +
+    `Rates follow the rate calendar for each day. Switching hour by hour saves ${usd(save)} vs. ${FU().s} only and ${usd(saveHP)} vs. heat pump only. ` +
     (W.thermsBack > 0.05 ? 'Some hours exceed the heat pump\'s capacity; the boiler covers the rest in the heat-pump-only case. ' : '') +
     'Customer charges are not included.';
   plan(I);
@@ -351,8 +363,8 @@ function plan(I) {
   const m1 = scenario(I, () => -1), p1 = scenario(I, () => 1);
   const nN = hours().filter(h => isNight(+h.t.slice(11, 13))).length, avgSet = hours().reduce((a, h) => a + setAt(h), 0) / hours().length;
   const pct = (a, b) => { if (!b) return '—'; const v = (a - b) / b * 100; return (v < 0 ? '−' : v > 0 ? '+' : '') + Math.abs(v).toFixed(1) + '%'; }, sign = x => (x > 0 ? '+' : x < 0 ? '−' : '') + '$' + Math.abs(x).toFixed(2);
-  const row = (n, o, ref) => `<tr><td>${esc(n)}</td><td>${usd(o.smart)}</td><td>${usd(o.allGas)}</td><td>${usd(o.allHP)}</td><td>${Math.round(o.kwh)} kWh · ${o.therms.toFixed(1)} th</td><td>${ref ? sign(o.smart - ref.smart) + ' (' + pct(o.smart, ref.smart) + ')' : '—'}</td></tr>`;
-  $('planout').innerHTML = `<div class="scroll"><table class="stack"><thead><tr><th>Setting</th><th>Smart switching</th><th>Gas only</th><th>Heat pump only</th><th>Energy (smart)</th><th>vs. steady ${base}°F</th></tr></thead><tbody>
+  const row = (n, o, ref) => `<tr><td>${esc(n)}</td><td>${usd(o.smart)}</td><td>${usd(o.allGas)}</td><td>${usd(o.allHP)}</td><td>${Math.round(o.kwh)} kWh · ${fUnits(o.therms)}</td><td>${ref ? sign(o.smart - ref.smart) + ' (' + pct(o.smart, ref.smart) + ')' : '—'}</td></tr>`;
+  $('planout').innerHTML = `<div class="scroll"><table class="stack"><thead><tr><th>Setting</th><th>Smart switching</th><th>${FU().S} only</th><th>Heat pump only</th><th>Energy (smart)</th><th>vs. steady ${base}°F</th></tr></thead><tbody>
     ${row(`Steady ${base}°F`, B)}
     ${row(day === night ? `Your plan: ${day}°F all day` : `Your plan: ${day}°F day, ${night}°F night (${nN} night hours)`, P, B)}
     ${row(`Steady ${base - 1}°F`, m1, B)}${row(`Steady ${base + 1}°F`, p1, B)}
@@ -385,7 +397,7 @@ function draw(I, xo) {
   $('hit').onpointermove = e => {
     const r = s.getBoundingClientRect(), i = Math.max(0, Math.min(H.length - 1, Math.round((e.clientX - r.left - pl) / bw))), h = H[i], k = hourCalc(h, I);
     tip.style.display = 'block';
-    tip.textContent = `${new Date(h.t).toLocaleString(undefined, { weekday: 'short', hour: 'numeric' })} · ${Math.round(h.T)}°F · COP ${k.c.toFixed(2)} → ${k.useHP ? 'heat pump' : 'gas'}`;
+    tip.textContent = `${new Date(h.t).toLocaleString(undefined, { weekday: 'short', hour: 'numeric' })} · ${Math.round(h.T)}°F · COP ${k.c.toFixed(2)} → ${k.useHP ? 'heat pump' : FU().s}`;
     tip.style.left = Math.min(e.clientX - r.left + 10, W - tip.offsetWidth - 4) + 'px'; tip.style.top = (e.clientY - r.top - 34) + 'px';
   };
   $('hit').onpointerleave = () => tip.style.display = 'none';
@@ -628,7 +640,7 @@ async function makeReport() {
     const first = new Date(H[0].t), last = new Date(H[H.length - 1].t);
     const span = `${first.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} - ${last.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`;
     let y = M + 14;
-    T('Heating plan: gas boiler or heat pump', M, y, { s: 18, b: true });
+    T(`Heating plan: ${FU().n} or heat pump`, M, y, { s: 18, b: true });
     y += 14;
     T(`${S.place || ''} ${$('zip').value}  |  forecast ${span}  |  made ${new Date().toLocaleString()}`, M, y, { s: 8.5, c: 'mut' });
     y += 10;
@@ -637,8 +649,8 @@ async function makeReport() {
     const Ln = netLoad(loadAt(Tn, I), (wx && wx.current ? wx.current.time : ymd(new Date()) + 'T' + String(new Date().getHours()).padStart(2, '0'))), cN = cop(Tn, I, Ln, RHn), bk = breakeven(R0, I), xo = crossover(R0, I, RHn), nowHP = cN >= bk;
     fill(nowHP ? 'hpb' : 'gasb'); doc.roundedRect(M, y, CW, 46, 6, 6, 'F');
     T('Right now', M + 12, y + 16, { s: 8, c: 'mut' });
-    T(nowHP ? 'Run the heat pump' : 'Run the gas boiler', M + 12, y + 35, { s: 17, b: true, c: nowHP ? 'hp' : 'gas' });
-    const nowFacts = [[`${Math.round(Tn)}°F outside`, `COP ${f2(cN)}`], [`Break-even COP ${f2(bk)}`, `Crossover ${xo == null ? 'none' : Math.round(xo) + '°F'}`], [`HP heat $${(R0.E * 293.07 / cN).toFixed(2)}/MMBtu`, `Gas heat $${(R0.G / I.eff * 10).toFixed(2)}/MMBtu`]];
+    T(nowHP ? 'Run the heat pump' : FU().run, M + 12, y + 35, { s: 17, b: true, c: nowHP ? 'hp' : 'gas' });
+    const nowFacts = [[`${Math.round(Tn)}°F outside`, `COP ${f2(cN)}`], [`Break-even COP ${f2(bk)}`, `Crossover ${xo == null ? 'none' : Math.round(xo) + '°F'}`], [`HP heat $${(R0.E * 293.07 / cN).toFixed(2)}/MMBtu`, `${FU().S} heat $${(R0.G / I.eff * 10).toFixed(2)}/MMBtu`]];
     nowFacts.forEach((p, i) => { const x = M + 205 + i * 112; T(p[0], x, y + 20, { s: 8.5 }); T(p[1], x, y + 33, { s: 8.5 }); });
     y += 58;
     // week costs
@@ -651,8 +663,8 @@ async function makeReport() {
     const hasL = I.load > 0;
     T(`Heating cost forecast, next ${(H.length / 24).toFixed(1)} days`, M, y + 4, { s: 11, b: true }); y += 12;
     if (hasL) {
-      const bw = (CW - 24) / 4, boxes = [['gasb', 'gas', 'Gas boiler only', usd(W.allGas), `${W.thermsGas.toFixed(1)} therms`], ['hpb', 'hp', 'Heat pump only', usd(W.allHP), `${Math.round(W.kwhHP)} kWh${W.thermsBack > 0.05 ? ` + ${W.thermsBack.toFixed(1)} th backup` : ''}`],
-        ['line', 'ink', 'Switching hour by hour', usd(W.smart), `${Math.round(W.smKwh)} kWh + ${W.smTherms.toFixed(1)} therms`], ['line', 'ink', `Saved vs. ${W.allHP <= W.allGas ? 'gas only' : 'heat pump only'}`, usd(Math.max(W.allGas, W.allHP) - W.smart), `${((Math.max(W.allGas, W.allHP) - W.smart) / Math.max(W.allGas, W.allHP) * 100).toFixed(0)}% lower`]];
+      const bw = (CW - 24) / 4, boxes = [['gasb', 'gas', FU().N + ' only', usd(W.allGas), fUnits(W.thermsGas)], ['hpb', 'hp', 'Heat pump only', usd(W.allHP), `${Math.round(W.kwhHP)} kWh${W.thermsBack > 0.05 ? ` + ${fUnits(W.thermsBack)} backup` : ''}`],
+        ['line', 'ink', 'Switching hour by hour', usd(W.smart), `${Math.round(W.smKwh)} kWh + ${fUnits(W.smTherms)}`], ['line', 'ink', `Saved vs. ${W.allHP <= W.allGas ? FU().s + ' only' : 'heat pump only'}`, usd(Math.max(W.allGas, W.allHP) - W.smart), `${((Math.max(W.allGas, W.allHP) - W.smart) / Math.max(W.allGas, W.allHP) * 100).toFixed(0)}% lower`]];
       boxes.forEach((b, i) => { const x = M + i * (bw + 8); if (b[0] === 'line') { stroke('line'); doc.setLineWidth(1); doc.roundedRect(x, y, bw, 50, 5, 5, 'S'); } else { fill(b[0]); doc.roundedRect(x, y, bw, 50, 5, 5, 'F'); }
         T(b[2], x + 9, y + 13, { s: 7.5, c: 'mut' }); T(b[3], x + 9, y + 32, { s: 16, b: true, c: b[1] }); T(b[4], x + 9, y + 44, { s: 7.5, c: 'mut' }); });
       y += 60;
@@ -670,18 +682,18 @@ async function makeReport() {
     stroke('ink'); doc.setLineWidth(1.3); for (let i = 1; i < H.length; i++) doc.line(X(i - 1), Y(H[i - 1].T), X(i), Y(H[i].T));
     y += ch + 16;
     fill('hpb'); doc.rect(M, y - 6, 8, 8, 'F'); T('Heat pump cheaper', M + 11, y + 1, { s: 7.5, c: 'mut' });
-    fill('gasb'); doc.rect(M + 92, y - 6, 8, 8, 'F'); T('Gas cheaper', M + 103, y + 1, { s: 7.5, c: 'mut' });
+    fill('gasb'); doc.rect(M + 92, y - 6, 8, 8, 'F'); T(FU().S + ' cheaper', M + 103, y + 1, { s: 7.5, c: 'mut' });
     stroke('ink'); doc.setLineWidth(1.3); doc.line(M + 162, y - 2, M + 174, y - 2); T('Outdoor temperature (hourly forecast)', M + 178, y + 1, { s: 7.5, c: 'mut' });
     y += 14;
     // daily table with decisions
     const gasWin = windows(H, I, k => !k.useHP), shortWin = windows(H, I, k => k.useHP && k.short);
-    const cols = [['Day', 0, 'left'], ['Low / high', 92, 'left'], ['HP hrs', 168, 'right'], ['Gas hrs', 206, 'right'], ['Switching', 262, 'right'], ['Gas only', 316, 'right'], ['HP only', 368, 'right'], ['Decision', 382, 'left']];
+    const cols = [['Day', 0, 'left'], ['Low / high', 92, 'left'], ['HP hrs', 168, 'right'], [FU().S.slice(0, 9) + ' hrs', 206, 'right'], ['Switching', 262, 'right'], [FU().S.slice(0, 9) + ' only', 316, 'right'], ['HP only', 368, 'right'], ['Decision', 382, 'left']];
     fill('line'); doc.rect(M, y, CW, 14, 'F'); cols.forEach(c => T(c[0], M + 4 + c[1], y + 10, { s: 7.5, b: true, c: 'mut', a: c[2] }));
     y += 14;
     Object.entries(days).forEach(([d, D2], i) => {
       const dt = new Date(d + 'T12:00'), dayWins = gasWin.filter(w => w.a.t.slice(0, 10) <= d && w.b.t.slice(0, 10) >= d);
       const hr = t => new Date(t).toLocaleTimeString(undefined, { hour: 'numeric' }).replace(':00', '').replace(/\s/g, ' ');
-      const dec = D2.g === 0 ? 'Heat pump all day' : D2.hp === 0 ? 'Gas boiler all day' : 'Gas ' + dayWins.map(w => `${w.a.t.slice(0, 10) < d ? '12 AM' : hr(w.a.t)}-${w.b.t.slice(0, 10) > d ? '12 AM' : hr(new Date(w.b.t).getTime() + 3600e3)}`).join(', ') + '; heat pump otherwise';
+      const dec = D2.g === 0 ? 'Heat pump all day' : D2.hp === 0 ? FU().N + ' all day' : FU().S + ' ' + dayWins.map(w => `${w.a.t.slice(0, 10) < d ? '12 AM' : hr(w.a.t)}-${w.b.t.slice(0, 10) > d ? '12 AM' : hr(new Date(w.b.t).getTime() + 3600e3)}`).join(', ') + '; heat pump otherwise';
       doc.setFontSize(7.5); const dl = doc.splitTextToSize(pdfTxt(dec + (D2.short ? ` (heat pump short ${D2.short}h)` : '')), CW - 390), rh = Math.max(15, dl.length * 9 + 6);
       const rowY = y + 11;
       T(`${dt.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}${D2.n < 24 ? ` (${D2.n}h)` : ''}`, M + 4, rowY, { s: 8 });
@@ -696,8 +708,8 @@ async function makeReport() {
     // decisions to make
     T('Decisions to make', M, y, { s: 11, b: true }); y += 6;
     const dec = [];
-    if (!gasWin.length) dec.push(`Leave the heat pump on all week. It is cheaper than gas every forecast hour; the coldest hour is ${Math.round(Math.min(...Ts))}°F against a ${xo == null ? 'n/a' : Math.round(xo) + '°F'} crossover.`);
-    else dec.push(`Switch to the gas boiler during: ${gasWin.slice(0, 6).map(w => `${fmtHr(w.a.t)} - ${fmtHr(new Date(new Date(w.b.t).getTime() + 3600e3))} (low ${Math.round(w.lo)}°F)`).join('; ')}${gasWin.length > 6 ? '; and more' : ''}. Back to the heat pump above ${Math.round(xo)}°F.`);
+    if (!gasWin.length) dec.push(`Leave the heat pump on all week. It is cheaper than ${FU().s} every forecast hour; the coldest hour is ${Math.round(Math.min(...Ts))}°F against a ${xo == null ? 'n/a' : Math.round(xo) + '°F'} crossover.`);
+    else dec.push(`Switch to the ${FU().n} during: ${gasWin.slice(0, 6).map(w => `${fmtHr(w.a.t)} - ${fmtHr(new Date(new Date(w.b.t).getTime() + 3600e3))} (low ${Math.round(w.lo)}°F)`).join('; ')}${gasWin.length > 6 ? '; and more' : ''}. Back to the heat pump above ${Math.round(xo)}°F.`);
     if (xo != null) dec.push(`Set any outdoor-temperature lockout or dual-fuel switchover to about ${Math.round(xo)}°F at current rates (break-even COP ${f2(bk)}).`);
     if (shortWin.length) dec.push(`The heat pump can't carry the full load during ${shortWin.slice(0, 3).map(w => `${fmtHr(w.a.t)} - ${fmtHr(new Date(new Date(w.b.t).getTime() + 3600e3))}`).join('; ')}: keep the boiler available as backup.`);
     if (hasL) {
@@ -731,8 +743,8 @@ async function makeReport() {
     const upcoming = [...S.calendar].filter(r => r.d && r.d >= today && (r.e != null || r.g != null)).sort((p, q) => p.d < q.d ? -1 : 1)[0];
     const boxes = [
       ['Heat pump', [mdl ? mdl.n.split(' (')[0] : 'Custom model', ...[0, 1, 2].map(i => `${TP[i]}°F: COP ${f2(I.c[i])}${isFinite(I.q[i]) ? `, max ${Math.round(I.q[i]).toLocaleString()} Btu/h` : ''}`), minTxt, `Now: COP ${f2(cN)} at ${Math.round(Tn)}°F${I.der ? `, ${num('derate')}% derate` : ''}`].filter(Boolean)],
-      ['Gas boiler', [`Efficiency ${(I.eff * 100).toFixed(1)}%`, isFinite(num('tagin')) && isFinite(num('tagout')) ? `Input ${num('tagin').toLocaleString()} / output ${num('tagout').toLocaleString()} Btu/h` : '', `Gas heat costs $${(R0.G / I.eff * 10).toFixed(2)}/MMBtu`].filter(Boolean)],
-      ['Energy rates', [`Electric $${R0.E.toFixed(5)}/kWh${eU && eU.id !== 'other' ? ` (${eU.n})` : ''}`, `Gas $${R0.G.toFixed(4)}/therm${gU && gU.id !== 'other' ? ` (${gU.n})` : ''}`, 'Per-unit, customer charges excluded', upcoming ? `Change on ${upcoming.d}: ${upcoming.e != null ? '$' + upcoming.e + '/kWh ' : ''}${upcoming.g != null ? '$' + upcoming.g + '/therm' : ''}` : `Break-even COP ${f2(bk)}`]],
+      [FU().N, [`Efficiency ${(I.eff * 100).toFixed(1)}%`, isFinite(num('tagin')) && isFinite(num('tagout')) ? `Input ${num('tagin').toLocaleString()} / output ${num('tagout').toLocaleString()} Btu/h` : '', `${FU().S} heat costs $${(R0.G / I.eff * 10).toFixed(2)}/MMBtu`].filter(Boolean)],
+      ['Energy rates', [`Electric $${R0.E.toFixed(5)}/kWh${eU && eU.id !== 'other' ? ` (${eU.n})` : ''}`, (FU() === D.fuels.gas ? `Gas $${R0.G.toFixed(4)}/therm${gU && gU.id !== 'other' ? ` (${gU.n})` : ''}` : FU() === D.fuels.resist ? 'Baseboard uses the electric rate' : `${FU().S} $${num('fprice')}/${FU().unit}`), 'Per-unit, customer charges excluded', upcoming ? `Change on ${upcoming.d}: ${upcoming.e != null ? '$' + upcoming.e + '/kWh ' : ''}${upcoming.g != null ? '$' + upcoming.g + '/therm' : ''}` : `Break-even COP ${f2(bk)}`]],
       ['House model', hasL ? [`${Math.round(I.load).toLocaleString()} Btu/h at ${I.dt}°F`, `Heat loss ${Math.round(I.load / (I.tb - I.dt))} Btu/h per °F`, `No heat needed above ${I.tb}°F`, `Indoor ${isFinite(I.tin) ? I.tin : '-'}°F`] : ['No heat load set']]
     ];
     boxes.forEach((bx, i) => {
@@ -776,7 +788,7 @@ async function pastHours(a, b) {
   throw new Error('Could not download past weather for those dates.');
 }
 function replay(H, I) { // today's rates for every hour
-  const R = { E: I.E, G: I.G }, months = {}, o = { allGas: 0, allHP: 0, smart: 0, heat: 0, thermsGas: 0, kwhHP: 0, thermsBack: 0, smKwh: 0, smTherms: 0, gasHrs: 0, shortHrs: 0, heatHrs: 0, lo: 99, peak: 0, n: H.length };
+  const R = { E: I.E, G: fuelG(I.E, I.G) }, months = {}, o = { allGas: 0, allHP: 0, smart: 0, heat: 0, thermsGas: 0, kwhHP: 0, thermsBack: 0, smKwh: 0, smTherms: 0, gasHrs: 0, shortHrs: 0, heatHrs: 0, lo: 99, peak: 0, n: H.length };
   for (const h of H) {
     const L = netLoad(loadAt(h.T, I), h.t), c = cop(h.T, I, L, h.RH), gas = R.G / I.eff * 10, hp = R.E * 293.07 / c, Q = capMax(h.T, I);
     const k = { R, L, c, gas, hp, useHP: hp <= gas, short: L != null && Q != null && Q < L };
@@ -792,7 +804,7 @@ function replay(H, I) { // today's rates for every hour
 function btInputs(I) {
   const m = allModels().find(x => x.id === $('model').value);
   $('btin').innerHTML = [['Heat pump', m ? m.n.split(' (')[0] : 'Custom'], ['COP 5/17/47°F', I.c.map(x => isFinite(x) ? x : '–').join(' / ')], ['Boiler efficiency', (I.eff * 100).toFixed(1) + '%'],
-    ['Electric', `$${I.E}/kWh`], ['Gas', `$${I.G}/therm`], ['Heat load', I.load > 0 ? `${Math.round(I.load).toLocaleString()} Btu/h at ${I.dt}°F` : 'not set'], ['No heat above', `${I.tb}°F`]]
+    ['Electric', `$${I.E}/kWh`], [FU().S, FU() === D.fuels.gas ? `$${I.G}/therm` : FU() === D.fuels.resist ? 'electric rate' : `$${num('fprice')}/${FU().unit}`], ['Efficiency', `${(I.eff * 100).toFixed(1)}%`], ['Heat load', I.load > 0 ? `${Math.round(I.load).toLocaleString()} Btu/h at ${I.dt}°F` : 'not set'], ['No heat above', `${I.tb}°F`]]
     .map(r => `<span>${esc(r[0])}</span><b>${esc(r[1])}</b>`).join('');
 }
 async function runBacktest() {
@@ -805,19 +817,19 @@ async function runBacktest() {
   try {
     const H = await pastHours(a, b), { o, months } = replay(H, I);
     const best = Math.min(o.allGas, o.allHP), worse = Math.max(o.allGas, o.allHP);
-    $('btsum').innerHTML = [['g', usd(o.allGas), 'Gas boiler only', `${Math.round(o.thermsGas).toLocaleString()} therms`],
-      ['h', usd(o.allHP), 'Heat pump only', `${Math.round(o.kwhHP).toLocaleString()} kWh${o.thermsBack >= 1.5 ? ` + ${Math.round(o.thermsBack)} therms backup` : ''}`],
-      ['', usd(o.smart), 'Switching hour by hour', `${Math.round(o.smKwh).toLocaleString()} kWh + ${Math.round(o.smTherms)} therms`],
-      ['', usd(worse - o.smart), `Saved vs. ${o.allHP <= o.allGas ? 'gas' : 'heat pump'} only`, `${((worse - o.smart) / worse * 100).toFixed(0)}%; ${usd(best - o.smart)} vs. the cheaper fuel alone`]]
+    $('btsum').innerHTML = [['g', usd(o.allGas), FU().N + ' only', fUnits(o.thermsGas)],
+      ['h', usd(o.allHP), 'Heat pump only', `${Math.round(o.kwhHP).toLocaleString()} kWh${o.thermsBack >= 1.5 ? ` + ${fUnits(o.thermsBack)} backup` : ''}`],
+      ['', usd(o.smart), 'Switching hour by hour', `${Math.round(o.smKwh).toLocaleString()} kWh + ${fUnits(o.smTherms)}`],
+      ['', usd(worse - o.smart), `Saved vs. ${o.allHP <= o.allGas ? FU().s : 'heat pump'} only`, `${((worse - o.smart) / worse * 100).toFixed(0)}%; ${usd(best - o.smart)} vs. the cheaper fuel alone`]]
       .map(x => `<div class="${x[0]}"><small class="mut">${esc(x[2])}</small><b>${esc(x[1])}</b><small class="mut">${esc(x[3])}</small></div>`).join('');
-    $('btstats').innerHTML = [[`${(o.heat / 1e6).toFixed(1)} MMBtu`, 'heat needed'], [`${o.gasHrs.toLocaleString()} h`, `on gas (of ${o.heatHrs.toLocaleString()} heating hours)`],
+    $('btstats').innerHTML = [[`${(o.heat / 1e6).toFixed(1)} MMBtu`, 'heat needed'], [`${o.gasHrs.toLocaleString()} h`, `on ${FU().s} (of ${o.heatHrs.toLocaleString()} heating hours)`],
       [`${Math.round(o.lo)}°F`, 'coldest hour'], [`${Math.round(o.peak).toLocaleString()} Btu/h`, 'peak load'], [`${o.shortHrs} h`, 'heat pump short of load']]
       .map(x => `<div><b>${esc(x[0])}</b><span class="mut">${esc(x[1])}</span></div>`).join('');
     const mx = Math.max(...Object.values(months).map(m => Math.max(m.allGas, m.allHP)), 0.01);
     $('btbars').innerHTML = Object.entries(months).map(([k, m]) => {
       const d = new Date(k + '-15T12:00');
       return `<div class="mbar"><div class="t"><b>${d.toLocaleDateString(undefined, { month: 'short' })}</b> ${d.getFullYear()}<br>avg ${Math.round(m.tsum / m.n)}°F</div>
-        <div class="bl"><span class="bar" style="width:${(m.allGas / mx * 60).toFixed(1)}%;background:var(--gas)"></span>${usd(m.allGas)} gas</div>
+        <div class="bl"><span class="bar" style="width:${(m.allGas / mx * 60).toFixed(1)}%;background:var(--gas)"></span>${usd(m.allGas)} ${FU().s}</div>
         <div class="bl"><span class="bar" style="width:${(m.allHP / mx * 60).toFixed(1)}%;background:var(--hp)"></span>${usd(m.allHP)} heat pump</div>
         <div class="bl" style="color:var(--mut)">${usd(m.smart)} switching · ${m.gasHrs} h on gas</div></div>`;
     }).join('');
@@ -836,7 +848,7 @@ async function compareWinters() {
       const H = await pastHours(w.a, w.b), { o } = replay(H, I);
       rows.push(`<tr><td>${esc(w.n.replace(/ \(.*/, ''))}</td><td>${Math.round(o.lo)}°F</td><td>${(o.heat / 1e6).toFixed(1)}</td><td>${usd(o.allGas)}</td><td>${usd(o.allHP)}</td><td><b>${usd(o.smart)}</b></td><td>${o.gasHrs.toLocaleString()} h</td></tr>`);
     }
-    $('btcmpout').innerHTML = `<h3 style="font-size:18px;margin-bottom:6px">Last 3 winters at today's rates</h3><div class="scroll"><table class="stack"><thead><tr><th>Winter</th><th>Coldest</th><th>Heat (MMBtu)</th><th>Gas only</th><th>Heat pump only</th><th>Switching</th><th>Hours on gas</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+    $('btcmpout').innerHTML = `<h3 style="font-size:18px;margin-bottom:6px">Last 3 winters at today's rates</h3><div class="scroll"><table class="stack"><thead><tr><th>Winter</th><th>Coldest</th><th>Heat (MMBtu)</th><th>${FU().S} only</th><th>Heat pump only</th><th>Switching</th><th>Hours on ${FU().s}</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
     $('btmsg').textContent = 'Compared Oct 1 – Apr 30 of each winter.';
   } catch (e) { $('btmsg').textContent = e.message; }
   $('btcmp').disabled = false;
@@ -937,6 +949,27 @@ $('copymodel').onclick = async () => { try { await navigator.clipboard.writeText
 $('akey').value = LS.get('akey', ''); $('engine').value = LS.get('engine', 'device');
 $('akey').onchange = () => LS.set('akey', $('akey').value.trim()); $('engine').onchange = () => LS.set('engine', $('engine').value);
 
+/* ---------- backup fuel choice ---------- */
+function fuelUI(changed) {
+  const f = FU(), gas = f === D.fuels.gas, el = f === D.fuels.resist;
+  if (changed) { $('eff').value = f.eff; $('fprice').value = f.price != null ? f.price : ''; }
+  $('fprice').closest('label').hidden = gas || el;
+  const lbl = $('fpricelbl').querySelector('.lt') || $('fpricelbl').firstChild; if (lbl) (lbl.firstChild || lbl).textContent = `Price per ${f.unit} ($)`;
+  document.querySelectorAll('.fS').forEach(x => x.textContent = f.S);
+  $('h1').textContent = `${f.S} or heat pump?`;
+  $('fuelmsg').textContent = gas ? 'Gas price comes from the Rates card.' : el ? 'Electric baseboard uses your electric rate at 100% efficiency; a heat pump always beats it when its COP is above 1.' :
+    f === D.fuels.wood ? `About ${(f.btu / 1e6).toFixed(0)} million Btu per full cord of seasoned hardwood. EPA-certified stoves run about 70% efficient, older stoves 50%, open fireplaces 10%. A stove heats the rooms near it best, and someone has to tend it.` :
+    `${f.S}: about ${f.btu.toLocaleString()} Btu per gallon. Default price is the Massachusetts average from the state's weekly dealer survey; enter what you pay.`;
+}
+var lastFuel = null;
+$('fuel').addEventListener('change', () => {
+  // remember each fuel's own efficiency and price so switching back restores them
+  S.fsave = S.fsave || {}; if (lastFuel) S.fsave[lastFuel] = { eff: $('eff').value, price: $('fprice').value };
+  const sv = S.fsave[$('fuel').value]; lastFuel = $('fuel').value;
+  if (sv) { fuelUI(false); $('eff').value = sv.eff; $('fprice').value = sv.price; } else fuelUI(true);
+  persist(); render();
+});
+
 /* ---------- wiring ---------- */
 $('eutil').onchange = $('gutil').onchange = $('hprate').onchange = () => { applyRates(); render(); };
 $('model').onchange = () => { setModel($('model').value); render(); };
@@ -965,6 +998,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.se
 
 $('eiakey').value = LS.get('eia', '');
 load(LS.get('profile', null));
+fuelUI(false);
 render();
 estimate();
 occSummary();

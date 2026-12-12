@@ -70,7 +70,7 @@ body[data-view=backtest] .v-main{display:none}body:not([data-view=backtest]) .v-
 </style>
 <nav class="tabs"><a href="#today" id="tab-today" aria-current="page">Today and this week</a><a href="#backtest" id="tab-bt">Backtest past winters</a></nav>
 <section class="band v-main"><div class="wrap">
-  <div class="top"><h1>Gas or heat pump?</h1><div class="where" id="where">Enter a ZIP code below</div></div>
+  <div class="top"><h1 id="h1">Gas or heat pump?</h1><div class="where" id="where">Enter a ZIP code below</div></div>
   <div class="verdict">
     <div class="call" id="call">
       <div class="now" id="nowlbl">Right now</div>
@@ -80,7 +80,7 @@ body[data-view=backtest] .v-main{display:none}body:not([data-view=backtest]) .v-
     </div>
     <div class="chartbox">
       <div class="fig" id="fig"><svg id="svg" role="img" aria-label="7-day outdoor temperature forecast with the cheaper fuel shaded each hour"></svg><div id="tip"></div></div>
-      <div class="legend"><span><i class="sw" style="background:var(--hpb);outline:1px solid var(--hp)"></i>Heat pump cheaper</span><span><i class="sw" style="background:var(--gasb);outline:1px solid var(--gas)"></i>Gas cheaper</span><span><i class="sw" style="background:var(--ink);height:3px"></i>Outdoor temp</span><span><i class="sw" style="border-top:2px dashed var(--mut);height:0;border-radius:0"></i>Crossover now</span><span id="shortlg" hidden><i class="sw" style="background:var(--warn)"></i>Heat pump short of load</span></div>
+      <div class="legend"><span><i class="sw" style="background:var(--hpb);outline:1px solid var(--hp)"></i>Heat pump cheaper</span><span><i class="sw" style="background:var(--gasb);outline:1px solid var(--gas)"></i><span class="fS">Gas</span> cheaper</span><span><i class="sw" style="background:var(--ink);height:3px"></i>Outdoor temp</span><span><i class="sw" style="border-top:2px dashed var(--mut);height:0;border-radius:0"></i>Crossover now</span><span id="shortlg" hidden><i class="sw" style="background:var(--warn)"></i>Heat pump short of load</span></div>
       <div class="note" id="wxnote" hidden></div>
     </div>
   </div>
@@ -108,7 +108,7 @@ body[data-view=backtest] .v-main{display:none}body:not([data-view=backtest]) .v-
   <div class="dbars" id="dbars"></div>
   <p class="wknote" id="wknote"></p>
   <h3 style="font-size:20px;margin-top:22px">Indoor temperature plan</h3>
-  <p class="hint" style="margin:6px 0 10px">Prices the same week at a different thermostat setting, using your house's heat loss. The model's indoor setpoint is <b id="planbase">—</b> (set in "Boiler and house" on this page). Leave night blank for no setback.</p>
+  <p class="hint" style="margin:6px 0 10px">Prices the same week at a different thermostat setting, using your house's heat loss. The model's indoor setpoint is <b id="planbase">—</b> (set in "Backup heat and house" on this page). Leave night blank for no setback.</p>
   <div class="row" style="max-width:640px">
     <label>Daytime (°F)<input id="tday" type="number" step="0.5"></label>
     <label>Night (°F)<input id="tnight" type="number" step="0.5"></label>
@@ -240,8 +240,15 @@ details[open]>summary{margin-bottom:8px}
   </div>
 
   <div class="card">
-    <h2>Boiler and house</h2>
-    <label>Boiler efficiency (%)<input id="eff" type="number" step="0.1"></label>
+    <h2>Backup heat and house</h2>
+    <label>Backup heat source<select id="fuel">
+      <option value="gas">Natural gas boiler or furnace</option><option value="oil">Heating oil burner</option><option value="propane">Propane boiler or furnace</option>
+      <option value="wood">Wood stove (cordwood)</option><option value="resist">Electric baseboard</option></select></label>
+    <div class="row">
+      <label id="fpricelbl">Price per gallon ($)<input id="fprice" type="number" step="0.01"></label>
+      <label>Efficiency (%)<input id="eff" type="number" step="0.1"></label>
+    </div>
+    <p class="hint" id="fuelmsg"></p>
     <p class="hint">Use seasonal efficiency if you know it. A non-condensing boiler's EnergyGuide AFUE is a fair starting point; an oversized one does somewhat worse.</p>
     <details id="tagdet"><summary>Read efficiency from my boiler's tag</summary>
       <p class="hint">Photograph the yellow EnergyGuide label (it gives AFUE) or the rating plate (input and output Btu/h). Faded dot-matrix print reads best with the Claude photo reader, set up in the Profile card.</p>
@@ -310,7 +317,7 @@ details[open]>summary{margin-bottom:8px}
           <p class="sub">Circuits whose energy leaves the house (EV, hot tub, outdoor loads)</p><div class="cols" id="excols"></div>
         </div>
         <label>Indoor load as heat (%)<input id="gainpct" type="number" step="5" value="80"></label>
-        <p class="hint">Uses the indoor temperature setpoint from "Boiler and house".</p>
+        <p class="hint">Uses the indoor temperature setpoint from "Backup heat and house".</p>
         <label>Skip days with a low above (°F)<input id="fitcut" type="number" step="1"></label>
         <p class="hint">Days that never got colder than this are left out: the heat pump was likely off or cooling.</p>
         <label>Weather CSV (optional)<input id="wxfile" type="file" accept=".csv,text/csv"></label>
@@ -358,7 +365,7 @@ details[open]>summary{margin-bottom:8px}
           <label>Windows (% of floor area)<input id="hwin" type="number" step="1"></label>
           <label>Indoor heat gains (Btu/h)<input id="hgain" type="number" step="100"></label>
         </div>
-        <p class="hint">Uses the indoor temperature setpoint and design temperature from "Boiler and house".</p>
+        <p class="hint">Uses the indoor temperature setpoint and design temperature from "Backup heat and house".</p>
       </div>
       <div>
         <div class="res" id="estres"></div>
@@ -380,7 +387,7 @@ th:first-child,td:first-child{text-align:left}th{font-size:13px;color:var(--mut)
 <section class="band v-main" style="padding-top:0"><div class="wrap">
   <h2 style="font-size:26px">Day by day</h2>
   <div class="sum" id="sum"></div>
-  <div class="scroll"><table class="stack" id="days"><thead><tr><th>Day</th><th>Low / high</th><th>Heat pump hrs</th><th>Gas hrs</th><th>Smart cost</th><th>All-gas cost</th><th>Rates</th></tr></thead><tbody></tbody></table></div>
+  <div class="scroll"><table class="stack" id="days"><thead><tr><th>Day</th><th>Low / high</th><th>Heat pump hrs</th><th><span class="fS">Gas</span> hrs</th><th>Smart cost</th><th><span class="fS">Gas</span>-only cost</th><th>Rates</th></tr></thead><tbody></tbody></table></div>
 </div></section>
 
 <style>
@@ -432,9 +439,9 @@ th:first-child,td:first-child{text-align:left}th{font-size:13px;color:var(--mut)
   </div>
 </div></section>
 
-<script src="data.js?v=22"></script>
-<script src="reader.js?v=22"></script>
-<script src="app.js?v=22"></script>
-<script src="tips.js?v=22"></script>
+<script src="data.js?v=23"></script>
+<script src="reader.js?v=23"></script>
+<script src="app.js?v=23"></script>
+<script src="tips.js?v=23"></script>
 </body>
 </html>
