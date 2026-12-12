@@ -273,7 +273,7 @@ function render() {
   if (isFinite(man)) warn.push(`using your typed outdoor temperature of ${man}°F, not live weather`);
   $('kv').innerHTML = rows.map(r => r[0] === 'COP source' ? `<b class="wrap">COP source: ${esc(r[1])}</b>` : r[0] === 'Rates used' ? `<span>${esc(r[0])}</span><b class="rt">${esc(r[1])}</b>` : `<span>${esc(r[0])}</span><b>${esc(r[1])}</b>`).join('');
   $('callwarn').hidden = !warn.length; $('callwarn').textContent = warn.length ? 'Check: ' + warn.join('; ') + '.' : '';
-  table(I); draw(I, xo);
+  table(I); draw(I, xo); setupStatus(); basis();
 }
 function hourCalc(h, I, sh = 0) {
   const day = h.t.slice(0, 10), R = rateAt(day, I), L = netLoad(loadAt(h.T, I, sh), h.t), c = cop(h.T, I, L, h.RH);
@@ -317,7 +317,7 @@ function week(I, W, days, hasL, nHours) {
   if (!nHours) { $('wk').innerHTML = ''; $('dbars').innerHTML = ''; $('wknote').textContent = 'The weekly estimate appears once the forecast loads.'; return; }
   if (!hasL) {
     $('wk').innerHTML = ''; $('dbars').innerHTML = '';
-    $('wknote').textContent = 'To price the week, the app needs your house\'s heat load: enter a design load in "Boiler and house", or fit it from Emporia data below.';
+    $('wknote').textContent = 'To price the week, the app needs your house\'s heat load: set up your house model on the Set up tab (step 5).';
     return;
   }
   const dd = Math.round(nHours / 24 * 10) / 10, cheaper = W.allHP <= W.allGas ? 'heat pump' : FU().n;
@@ -358,7 +358,7 @@ function plan(I) {
   const nf = isFinite(num('nfrom')) ? num('nfrom') : 22, nt = isFinite(num('nto')) ? num('nto') : 6;
   const isNight = hr => nf > nt ? (hr >= nf || hr < nt) : (hr >= nf && hr < nt);
   const setAt = h => isNight(+h.t.slice(11, 13)) ? night : day;
-  if (!(I.load > 0) || !hours().length) { $('planout').innerHTML = '<p class="hint">Needs the forecast and a heat load (fit from Emporia data or entered in "Boiler and house").</p>'; return; }
+  if (!(I.load > 0) || !hours().length) { $('planout').innerHTML = '<p class="hint">Needs the forecast and a heat load (Set up tab, step 5).</p>'; return; }
   const B = scenario(I, () => 0), P = scenario(I, h => setAt(h) - base);
   const m1 = scenario(I, () => -1), p1 = scenario(I, () => 1);
   const nN = hours().filter(h => isNight(+h.t.slice(11, 13))).length, avgSet = hours().reduce((a, h) => a + setAt(h), 0) / hours().length;
@@ -809,7 +809,7 @@ function btInputs(I) {
 }
 async function runBacktest() {
   const I = inputs(); btInputs(I);
-  if (!(I.load > 0)) { $('btmsg').textContent = 'Set a heat load first (Today tab: "Boiler and house", or fit it from Emporia data).'; return; }
+  if (!(I.load > 0)) { $('btmsg').textContent = 'Set up your house model first (Set up tab, step 5).'; return; }
   const sel = seasons().find(x => x.id === $('btseason').value) || seasons()[0];
   const a = sel.id === 'custom' ? $('btfrom').value : sel.a, b = sel.id === 'custom' ? $('btto').value : sel.b;
   if (!a || !b || a > b) { $('btmsg').textContent = 'Pick a start and end date.'; return; }
@@ -857,11 +857,35 @@ $('btseason').innerHTML = seasons().map(x => `<option value="${x.id}">${esc(x.n)
 $('btseason').onchange = () => { $('btcustom').hidden = $('btseason').value !== 'custom'; };
 $('btgo').onclick = runBacktest; $('btcmp').onclick = compareWinters;
 function route() {
-  const v = location.hash === '#backtest' ? 'backtest' : 'today';
+  const h = location.hash, v = h === '#home' ? 'home' : h === '#backtest' ? 'backtest' : h === '#setup' || /^#st\d$/.test(h) ? 'setup' : 'today';
   document.body.dataset.view = v;
-  $('tab-today').toggleAttribute('aria-current', v === 'today'); $('tab-bt').toggleAttribute('aria-current', v === 'backtest');
-  if (v === 'today') { $('tab-today').setAttribute('aria-current', 'page'); } else { $('tab-bt').setAttribute('aria-current', 'page'); }
+  for (const [id, k] of [['tab-home', 'home'], ['tab-today', 'today'], ['tab-setup', 'setup'], ['tab-bt', 'backtest']]) { if (k === v) $(id).setAttribute('aria-current', 'page'); else $(id).removeAttribute('aria-current'); }
   if (v === 'backtest') btInputs(inputs()); else render();
+  if (/^#st\d$/.test(h)) { const t = $(h.slice(1)); if (t) setTimeout(() => t.scrollIntoView({ block: 'start' }), 0); }
+  else scrollTo(0, 0);
+}
+// Setup progress: which steps are complete, shown on the Set up tab and as a reminder on This week.
+function setupStatus() {
+  const I = inputs(), R = rateAt(ymd(new Date()), I);
+  const st = [['Location', S.lat != null], ['Energy prices', isFinite(I.E) && (FU() !== D.fuels.gas || isFinite(I.G))], ['Heat pump', I.c.some(x => isFinite(x))],
+    ['Backup heat', isFinite(I.eff) && isFinite(R.G)], ['House model', I.load > 0]];
+  st.forEach(([, ok], i) => { const n = document.querySelector(`#st${i + 1} .n`); if (n) { n.classList.toggle('done', ok); n.textContent = ok ? '✓' : String(i + 1); } });
+  const miss = st.map((x, i) => [...x, i + 1]).filter(x => !x[1]);
+  $('setupbar').hidden = !miss.length;
+  $('setupbar').firstElementChild.innerHTML = miss.length ? `<b>Finish setting up for full results:</b>` + st.map(([n, ok], i) => `<span class="chk">${ok ? '✓' : '○'} ${ok ? esc(n) : `<a href="#st${i + 1}">${esc(n)}</a>`}</span>`).join('') : '';
+}
+// "What these numbers are based on" on the This week tab.
+function basis() {
+  const I = inputs(), R = rateAt(ymd(new Date()), I), m = allModels().find(x => x.id === $('model').value), f = FU();
+  const A = num('occA') || 0, C = num('occC') || 0;
+  $('basis').innerHTML = [
+    ['Heat pump', `${m ? m.n.split(' (')[0] : 'Custom'} · COP ${I.c.map(x => isFinite(x) ? x : '–').join(' / ')} at 5/17/47°F`],
+    ['Backup heat', `${f.N} · ${isFinite(I.eff) ? (I.eff * 100).toFixed(1) + '% efficient' : 'efficiency not set'}`],
+    ['Prices', `Electric $${isFinite(R.E) ? R.E.toFixed(4) : '—'}/kWh · ${f === D.fuels.gas ? `gas $${isFinite(R.G) ? R.G.toFixed(3) : '—'}/therm` : f === D.fuels.resist ? 'baseboard on electric rate' : `${f.s} $${num('fprice') || '—'}/${f.unit}`}`],
+    ['House', I.load > 0 ? `${Math.round(I.load).toLocaleString()} Btu/h at ${I.dt}°F · no heat above ${I.tb}°F · kept at ${I.tin}°F` : 'No house model yet'],
+    ['People', A || C ? `${A} adult${A === 1 ? '' : 's'}, ${C} child${C === 1 ? '' : 'ren'}${num('occW') ? `, ${num('occW')} working from home` : ''}` : 'Not counted'],
+    ['Weather', S.place ? `${S.place} · Open-Meteo hourly forecast` : 'No location yet']
+  ].map(r => `<div><b>${esc(r[0])}</b>${esc(r[1])}</div>`).join('');
 }
 addEventListener('hashchange', route);
 
@@ -997,7 +1021,9 @@ if (!standalone) $('installhint').textContent = /iphone|ipad/i.test(navigator.us
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
 $('eiakey').value = LS.get('eia', '');
+const firstVisit = LS.get('profile', null) == null;
 load(LS.get('profile', null));
+if (firstVisit && !location.hash) history.replaceState(null, '', '#home'); // new visitors start on the introduction
 fuelUI(false);
 render();
 estimate();

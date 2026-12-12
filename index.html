@@ -63,12 +63,157 @@ input,select,button{font:inherit;font-size:16px;color:var(--ink)}
 #tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;padding:6px 8px;border-radius:6px;display:none;white-space:nowrap;z-index:2}
 </style>
 <style>
-.tabs{display:flex;gap:4px;padding:10px max(5vw,16px) 0;max-width:calc(1240px + 10vw);margin:0 auto;border-bottom:1px solid var(--line)}
+.tabs a{white-space:nowrap}@media(max-width:600px){.tabs .lg{display:none}.tabs a{padding:10px 10px}}
+.tabs{display:flex;gap:4px;overflow-x:auto;padding:10px max(5vw,16px) 0;max-width:calc(1240px + 10vw);margin:0 auto;border-bottom:1px solid var(--line)}
 .tabs a{padding:10px 14px;min-height:44px;display:flex;align-items:center;border-radius:8px 8px 0 0;text-decoration:none;color:var(--mut);font-weight:600;font-size:15px;border:1px solid transparent;border-bottom:0;margin-bottom:-1px}
 .tabs a[aria-current=page]{color:var(--ink);background:var(--bg);border-color:var(--line)}
-body[data-view=backtest] .v-main{display:none}body:not([data-view=backtest]) .v-bt{display:none}
+body[data-view=backtest] .v-main,body[data-view=setup] .v-main,body[data-view=home] .v-main{display:none}body:not([data-view=home]) .v-home{display:none}body:not([data-view=backtest]) .v-bt{display:none}body:not([data-view=setup]) .v-setup{display:none}body[data-view=home] .v-method{display:none}
 </style>
-<nav class="tabs"><a href="#today" id="tab-today" aria-current="page">Today and this week</a><a href="#backtest" id="tab-bt">Backtest past winters</a></nav>
+<nav class="tabs"><a href="#home" id="tab-home">Home</a><a href="#today" id="tab-today" aria-current="page">This week</a><a href="#setup" id="tab-setup">Set up<span class="lg"> my home</span></a><a href="#backtest" id="tab-bt">Backtest<span class="lg"> past winters</span></a></nav>
+<style>
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:clamp(20px,4vw,56px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+.hero h1{font-size:clamp(34px,5vw,56px);font-weight:800;line-height:1.02;letter-spacing:-.01em}
+.hero h1 em{font-style:normal;color:var(--hp)}.hero h1 i{font-style:normal;color:var(--gas)}
+.lede{font-size:18px;color:var(--mut);max-width:52ch;margin:16px 0 22px}
+.cta{display:flex;flex-wrap:wrap;gap:10px}
+.cta a{display:inline-flex;align-items:center;min-height:48px;padding:0 20px;border-radius:10px;font-weight:600;text-decoration:none;border:1px solid var(--hp)}
+.cta a.pri{background:var(--hp);color:#fff}.cta a.sec{color:var(--hp)}
+.heroart{width:100%;height:auto;display:block}
+.feat{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:16px;margin-top:8px}
+.feat>div{background:var(--card);border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:8px}
+.feat h3{font-size:18px}.feat p{margin:0;font-size:15px;color:var(--mut)}
+.feat svg{width:44px;height:44px}
+.flow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:stretch;margin-top:8px}
+@media(max-width:700px){.flow{grid-template-columns:minmax(0,1fr)}}
+.flow>div{border:1px solid var(--line);border-radius:16px;padding:18px;position:relative}
+.flow b{display:block;font:700 13px Inter,sans-serif;color:var(--hp);letter-spacing:.02em;margin-bottom:4px}
+.flow h3{font-size:18px;margin-bottom:6px}.flow p{margin:0;font-size:15px;color:var(--mut)}
+.twoway{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:16px;margin-top:8px}
+.twoway>div{border-radius:16px;padding:20px;display:grid;grid-template-columns:96px minmax(0,1fr);gap:16px;align-items:center}
+.twoway .a{background:var(--hpb)}.twoway .b{background:var(--gasb)}
+.twoway h3{font-size:18px;margin-bottom:4px}.twoway p{margin:0;font-size:15px}
+.sech{font-size:clamp(24px,3vw,32px);font-weight:800;margin:0 0 6px}
+.secsub{color:var(--mut);margin:0 0 16px;max-width:70ch}
+.curve{width:100%;height:auto;display:block}
+.privacy{display:flex;gap:12px;align-items:flex-start;background:var(--card);border-radius:14px;padding:16px 18px;font-size:15px}
+</style>
+<section class="band v-home"><div class="wrap hero">
+  <div>
+    <h1>Heat with whichever is cheaper: <em>heat pump</em> or <i>boiler</i>, hour by hour.</h1>
+    <p class="lede">Heat switch compares your heat pump with your gas, oil, propane or wood heat at your own prices and your home's heat needs. Then it tells you which one to run, now and for every hour of the week ahead.</p>
+    <div class="cta"><a class="pri" href="#setup">Set up my home</a><a class="sec" href="#today">See this week</a></div>
+  </div>
+  <svg class="heroart" viewBox="0 0 560 420" role="img" aria-label="Illustration: a house heated by a heat pump on mild hours and a boiler on the coldest hours, over a week's temperature forecast">
+    <defs>
+      <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--hpb)"/><stop offset="1" stop-color="var(--bg)"/></linearGradient>
+      <linearGradient id="roof" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--ink)"/><stop offset="1" stop-color="var(--mut)"/></linearGradient>
+    </defs>
+    <rect x="0" y="0" width="560" height="420" rx="24" fill="url(#sky)"/>
+    <!-- forecast strip -->
+    <g transform="translate(28,286)">
+      <rect width="504" height="104" rx="12" fill="var(--bg)" stroke="var(--line)"/>
+      <g opacity=".95">
+        <rect x="8" y="8" width="150" height="88" rx="6" fill="var(--hpb)"/><rect x="158" y="8" width="70" height="88" fill="var(--gasb)"/>
+        <rect x="228" y="8" width="160" height="88" fill="var(--hpb)"/><rect x="388" y="8" width="44" height="88" fill="var(--gasb)"/><rect x="432" y="8" width="64" height="88" rx="6" fill="var(--hpb)"/>
+      </g>
+      <line x1="8" x2="496" y1="70" y2="70" stroke="var(--mut)" stroke-dasharray="5 4" stroke-width="1.5"/>
+      <text x="492" y="64" text-anchor="end" font-size="11" fill="var(--mut)">crossover</text>
+      <path d="M8 40 C40 30 70 58 110 52 S150 82 190 86 S230 40 270 36 S330 30 360 54 S400 92 420 84 S470 44 496 38" fill="none" stroke="var(--ink)" stroke-width="2.5" stroke-linecap="round"/>
+      <text x="14" y="24" font-size="11" fill="var(--mut)">7-day forecast</text>
+    </g>
+    <!-- house -->
+    <g transform="translate(190,52)">
+      <ellipse cx="90" cy="196" rx="140" ry="10" fill="var(--line)" opacity=".7"/>
+      <path d="M0 96 L90 18 L180 96 Z" fill="url(#roof)"/>
+      <rect x="14" y="92" width="152" height="104" fill="var(--bg)" stroke="var(--ink)" stroke-width="2"/>
+      <rect x="40" y="114" width="34" height="30" rx="2" fill="#ffd98a" stroke="var(--ink)" stroke-width="1.5"/><rect x="106" y="114" width="34" height="30" rx="2" fill="#ffd98a" stroke="var(--ink)" stroke-width="1.5"/>
+      <rect x="76" y="152" width="28" height="44" rx="2" fill="var(--hp)"/>
+      <rect x="124" y="34" width="16" height="34" fill="var(--ink)"/>
+      <path d="M90 70 c-10 8 -10 20 0 26 c10 -6 10 -18 0 -26z" fill="var(--gas)" opacity=".0"/>
+    </g>
+    <!-- heat pump unit (left) -->
+    <g transform="translate(46,150)">
+      <rect width="118" height="90" rx="10" fill="var(--bg)" stroke="var(--hp)" stroke-width="2.5"/>
+      <circle cx="46" cy="45" r="30" fill="var(--hpb)" stroke="var(--hp)" stroke-width="2"/>
+      <g stroke="var(--hp)" stroke-width="3" stroke-linecap="round"><path d="M46 45 L46 20"/><path d="M46 45 L68 58"/><path d="M46 45 L24 58"/></g>
+      <g fill="var(--hp)"><rect x="88" y="20" width="18" height="4" rx="2"/><rect x="88" y="32" width="18" height="4" rx="2"/><rect x="88" y="44" width="18" height="4" rx="2"/><rect x="88" y="56" width="18" height="4" rx="2"/></g>
+      <text x="59" y="112" text-anchor="middle" font-size="13" font-weight="600" fill="var(--hp)">Heat pump</text>
+    </g>
+    <!-- boiler (right) -->
+    <g transform="translate(410,140)">
+      <rect width="104" height="100" rx="10" fill="var(--bg)" stroke="var(--gas)" stroke-width="2.5"/>
+      <path d="M52 22 C34 44 34 66 52 76 C70 66 70 44 52 22Z" fill="var(--gas)"/>
+      <path d="M52 44 C44 54 44 66 52 70 C60 66 60 54 52 44Z" fill="#ffd98a"/>
+      <text x="52" y="122" text-anchor="middle" font-size="13" font-weight="600" fill="var(--gas)">Boiler</text>
+    </g>
+    <!-- heat arrows -->
+    <g fill="none" stroke-width="3" stroke-linecap="round">
+      <path d="M168 180 C182 176 192 176 204 180" stroke="var(--hp)"/><path d="M198 174 L205 180 L198 186" stroke="var(--hp)"/>
+      <path d="M406 180 C392 176 382 176 370 180" stroke="var(--gas)"/><path d="M376 174 L369 180 L376 186" stroke="var(--gas)"/>
+    </g>
+    <g font-size="12" fill="var(--mut)"><text x="104" y="132" text-anchor="middle">mild hours</text><text x="462" y="126" text-anchor="middle">coldest hours</text></g>
+  </svg>
+</div></section>
+
+<section class="band v-home" style="padding-top:0"><div class="wrap">
+  <h2 class="sech">What it does</h2>
+  <p class="secsub">A dual-fuel decision tool for homes that have a heat pump and another way to heat.</p>
+  <div class="feat">
+    <div><svg viewBox="0 0 44 44" aria-hidden="true"><rect x="4" y="6" width="36" height="32" rx="6" fill="var(--hpb)"/><path d="M10 30 L18 20 L24 25 L34 13" fill="none" stroke="var(--hp)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <h3>Makes the call, hour by hour</h3><p>Checks the 7-day forecast against your heat pump's efficiency curve and finds the outdoor temperature where your backup heat becomes cheaper.</p></div>
+    <div><svg viewBox="0 0 44 44" aria-hidden="true"><rect x="9" y="4" width="26" height="36" rx="4" fill="var(--gasb)"/><g stroke="var(--gas)" stroke-width="2.5" stroke-linecap="round"><path d="M15 14h14"/><path d="M15 21h14"/><path d="M15 28h8"/></g><circle cx="31" cy="32" r="7" fill="var(--gas)"/><path d="M31 28v8M28.5 30.5h4" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg>
+      <h3>Uses your real prices</h3><p>Reads your recent electric and gas bills (PDF or a photo) and works out what you actually pay per kWh and per therm. Oil, propane and wood prices too.</p></div>
+    <div><svg viewBox="0 0 44 44" aria-hidden="true"><path d="M6 22 L22 8 L38 22 V38 H6Z" fill="var(--hpb)"/><path d="M16 38 V26 H28 V38" fill="none" stroke="var(--hp)" stroke-width="2.5"/><path d="M33 12 c3 3 3 7 0 10 M37 9 c5 5 5 11 0 16" fill="none" stroke="var(--gas)" stroke-width="2.2" stroke-linecap="round"/></svg>
+      <h3>Models your house's heat load</h3><p>How much heat your home needs at every outdoor temperature, measured from energy-monitor data or estimated from how the house is built.</p></div>
+    <div><svg viewBox="0 0 44 44" aria-hidden="true"><rect x="5" y="8" width="34" height="30" rx="5" fill="var(--hpb)"/><g fill="var(--hp)"><rect x="11" y="24" width="5" height="9" rx="1"/><rect x="19" y="18" width="5" height="15" rx="1"/></g><g fill="var(--gas)"><rect x="27" y="14" width="5" height="19" rx="1"/></g></svg>
+      <h3>Forecasts what heat will cost</h3><p>Prices the coming week three ways (heat pump only, backup only, smart switching), shows what a setback is worth, and prints a one-page plan.</p></div>
+  </div>
+</div></section>
+
+<section class="band v-home" style="padding-top:0"><div class="wrap">
+  <h2 class="sech">Two ways to model your home</h2>
+  <p class="secsub">The house model is what turns a weather forecast into dollars. Use whichever data you have, or both as a cross-check.</p>
+  <div class="twoway">
+    <div class="a"><svg viewBox="0 0 96 96" aria-hidden="true"><rect x="8" y="14" width="80" height="68" rx="12" fill="var(--bg)" stroke="var(--hp)" stroke-width="2.5"/><g fill="var(--hp)"><circle cx="26" cy="62" r="3.5"/><circle cx="36" cy="55" r="3.5"/><circle cx="44" cy="50" r="3.5"/><circle cx="54" cy="41" r="3.5"/><circle cx="62" cy="38" r="3.5"/><circle cx="72" cy="29" r="3.5"/></g><path d="M20 68 L78 24" stroke="var(--ink)" stroke-width="2"/></svg>
+      <div><h3>Measured, from an energy monitor</h3><p>Upload an export from a circuit-level monitor such as Emporia Vue. The app matches your heat pump's actual electricity use to past hourly temperatures and fits your home's real heat loss.</p></div></div>
+    <div class="b"><svg viewBox="0 0 96 96" aria-hidden="true"><path d="M14 46 L48 18 L82 46" fill="none" stroke="var(--gas)" stroke-width="3" stroke-linejoin="round"/><rect x="22" y="44" width="52" height="38" fill="var(--bg)" stroke="var(--gas)" stroke-width="2.5"/><g stroke="var(--gas)" stroke-width="2"><path d="M32 44v38M42 44v38M52 44v38M62 44v38" opacity=".35"/></g><rect x="30" y="52" width="14" height="12" fill="var(--gasb)" stroke="var(--gas)" stroke-width="1.6"/><rect x="54" y="52" width="14" height="12" fill="var(--gasb)" stroke="var(--gas)" stroke-width="1.6"/></svg>
+      <div><h3>Estimated, from how it's built</h3><p>No monitor? Describe the house: style, size, age, wall construction, windows, foundation and upgrades. The app adds up heat loss through each part the way a Manual J load calculation does.</p></div></div>
+  </div>
+</div></section>
+
+<section class="band v-home" style="padding-top:0"><div class="wrap">
+  <h2 class="sech">How the decision works</h2>
+  <p class="secsub">A heat pump's efficiency (COP) falls as it gets colder. Your prices set a break-even COP. Where the curve crosses it is your switch point.</p>
+  <svg class="curve" viewBox="0 0 900 300" role="img" aria-label="Illustration: heat pump COP falling with outdoor temperature, crossing a flat break-even line at the crossover temperature">
+    <rect x="0" y="0" width="900" height="300" rx="16" fill="var(--card)"/>
+    <rect x="80" y="30" width="230" height="220" fill="var(--gasb)"/><rect x="310" y="30" width="560" height="220" fill="var(--hpb)"/>
+    <g stroke="var(--line)"><line x1="80" x2="870" y1="250" y2="250"/><line x1="80" x2="80" y1="30" y2="250"/></g>
+    <line x1="80" x2="870" y1="170" y2="170" stroke="var(--ink)" stroke-width="2" stroke-dasharray="7 5"/>
+    <text x="864" y="162" text-anchor="end" font-size="15" fill="var(--ink)">break-even COP, set by your prices</text>
+    <path d="M80 232 C180 210 250 188 310 170 S560 96 870 52" fill="none" stroke="var(--hp)" stroke-width="4" stroke-linecap="round"/>
+    <text x="720" y="104" font-size="15" font-weight="600" fill="var(--hp)">heat pump COP</text>
+    <line x1="310" x2="310" y1="30" y2="250" stroke="var(--mut)" stroke-width="1.5"/>
+    <circle cx="310" cy="170" r="7" fill="var(--bg)" stroke="var(--ink)" stroke-width="3"/>
+    <text x="318" y="270" font-size="14" fill="var(--mut)">crossover temperature</text>
+    <text x="195" y="60" text-anchor="middle" font-size="16" font-weight="700" fill="var(--gas)">Backup is cheaper</text>
+    <text x="590" y="214" text-anchor="middle" font-size="16" font-weight="700" fill="var(--hp)">Heat pump is cheaper</text>
+    <g font-size="13" fill="var(--mut)"><text x="80" y="270">colder</text><text x="870" y="270" text-anchor="end">warmer outside →</text></g>
+  </svg>
+  <div class="flow" style="margin-top:18px">
+    <div><b>STEP 1</b><h3>Tell it about your home</h3><p>Location, prices from your bills, your heat pump model, your backup heat, and your house model.</p></div>
+    <div><b>STEP 2</b><h3>It reads the forecast</h3><p>Every forecast hour gets a heat need from your house model, a heat pump COP, and a cost for each fuel at that day's rates.</p></div>
+    <div><b>STEP 3</b><h3>You get a plan</h3><p>Which system to run now, when to switch this week, what the week will cost, and a one-page PDF to keep.</p></div>
+  </div>
+</div></section>
+
+<section class="band v-home" style="padding-top:0"><div class="wrap">
+  <div class="privacy"><svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" style="flex:none"><rect x="5" y="12" width="18" height="13" rx="3" fill="var(--hp)"/><path d="M9 12V9a5 5 0 0 1 10 0v3" fill="none" stroke="var(--hp)" stroke-width="2.5"/></svg>
+    <div><b>Your data stays with you.</b> Settings, bills and monitor data are processed in your browser and saved only on this device. Export a profile file to move them to another device. Installable on your phone's home screen.</div></div>
+  <div class="cta" style="margin-top:20px"><a class="pri" href="#setup">Get started</a><a class="sec" href="#today">See this week</a><a class="sec" href="#backtest">Backtest past winters</a></div>
+</div></section>
+
+<section class="band v-main" id="setupbar" hidden style="padding-bottom:0"><div class="wrap"></div></section>
 <section class="band v-main"><div class="wrap">
   <div class="top"><h1 id="h1">Gas or heat pump?</h1><div class="where" id="where">Enter a ZIP code below</div></div>
   <div class="verdict">
@@ -107,8 +252,12 @@ body[data-view=backtest] .v-main{display:none}body:not([data-view=backtest]) .v-
   <div class="wk" id="wk"></div>
   <div class="dbars" id="dbars"></div>
   <p class="wknote" id="wknote"></p>
-  <h3 style="font-size:20px;margin-top:22px">Indoor temperature plan</h3>
-  <p class="hint" style="margin:6px 0 10px">Prices the same week at a different thermostat setting, using your house's heat loss. The model's indoor setpoint is <b id="planbase">—</b> (set in "Backup heat and house" on this page). Leave night blank for no setback.</p>
+  <h3 style="font-size:20px;margin-top:26px">Day by day</h3>
+  <div class="sum" id="sum"></div>
+  <div class="scroll"><table class="stack" id="days"><thead><tr><th>Day</th><th>Low / high</th><th>Heat pump hrs</th><th><span class="fS">Gas</span> hrs</th><th>Smart cost</th><th><span class="fS">Gas</span>-only cost</th><th>Rates</th></tr></thead><tbody></tbody></table></div>
+
+  <h3 style="font-size:20px;margin-top:26px">Indoor temperature plan</h3>
+  <p class="hint" style="margin:6px 0 10px">Prices the same week at a different thermostat setting, using your house's heat loss. The model's indoor setpoint is <b id="planbase">—</b> (set under Your house on the Set up tab). Leave night blank for no setback.</p>
   <div class="row" style="max-width:640px">
     <label>Daytime (°F)<input id="tday" type="number" step="0.5"></label>
     <label>Night (°F)<input id="tnight" type="number" step="0.5"></label>
@@ -116,6 +265,9 @@ body[data-view=backtest] .v-main{display:none}body:not([data-view=backtest]) .v-
     <label>Night until (hour)<input id="nto" type="number" min="0" max="23" step="1"></label>
   </div>
   <div id="planout" style="margin-top:12px"></div>
+  <h3 style="font-size:20px;margin-top:26px">What these numbers are based on</h3>
+  <div class="basis" id="basis"></div>
+  <p class="hint"><a href="#setup">Change these on the Set up tab</a></p>
 </div></section>
 
 <style>
@@ -147,7 +299,22 @@ details[open]>summary{margin-bottom:8px}
 .bt tr.off td{color:var(--mut);text-decoration:line-through}.bt tr.off td:first-child,.bt tr.off td:last-child{text-decoration:none}
 .btot{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:8px 0 14px;font-weight:600}
 </style>
-<section class="band v-main" style="padding-top:0"><div class="wrap grid">
+<style>
+.steph{display:flex;align-items:center;gap:12px;font-size:22px;margin:30px 0 12px}
+.steph .n{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:50%;background:var(--hp);color:#fff;font:700 16px/1 Archivo,sans-serif;flex:none}
+.steph .n.done{background:var(--hpb);color:var(--hp)}
+.steph small{font:500 14px Inter,sans-serif;color:var(--mut)}
+.basis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px;font-size:14px}
+.basis div{border:1px solid var(--line);border-radius:12px;padding:10px 12px}.basis b{display:block;font-size:13px;color:var(--mut);font-weight:600;margin-bottom:2px}
+#setupbar .wrap{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;background:var(--card);border-radius:12px;padding:12px 16px}
+#setupbar .chk{display:inline-flex;gap:6px;align-items:center;font-size:14px}
+</style>
+<section class="band v-setup"><div class="wrap">
+  <h1 style="font-size:clamp(28px,4vw,40px);font-weight:800">Set up your home</h1>
+  <p class="hint" style="font-size:15px;max-width:80ch;margin-top:6px">Work through these steps once. Everything saves in this browser as you go; step 6 lets you back it up or move it to another device. Results are on the <a href="#today">This week</a> tab.</p>
+
+  <h2 class="steph" id="st1"><span class="n">1</span>Where you live <small>for the weather forecast and local rates</small></h2>
+  <div class="grid">
   <div class="card">
     <h2>Location and weather</h2>
     <div class="inline"><label>ZIP code<input id="zip" inputmode="numeric" maxlength="5" autocomplete="postal-code"></label><button id="go">Look up</button></div>
@@ -155,6 +322,10 @@ details[open]>summary{margin-bottom:8px}
     <p class="hint" id="locmsg">Weather: Open-Meteo hourly forecast. ZIP lookup: Zippopotam.us.</p>
   </div>
 
+  </div>
+
+  <h2 class="steph" id="st2"><span class="n">2</span>Energy prices <small>pick your utilities, or read them from your bills</small></h2>
+  <div class="grid">
   <div class="card">
     <h2>Rates</h2>
     <label>Electric utility<select id="eutil"></select></label>
@@ -175,8 +346,7 @@ details[open]>summary{margin-bottom:8px}
       <div class="inline"><label>EIA API key<input id="eiakey" autocomplete="off"></label><button class="ghost" id="eiago" type="button">Fetch</button></div>
     </details>
   </div>
-
-  <div class="card" style="grid-column:1/-1">
+  <div class="card">
     <h2>Rates from my bills</h2>
     <p class="hint">Upload your latest electric and gas bills (PDF, screenshot or photo). The app finds each bill's total charges and usage and divides one by the other. It also shows the rate without the fixed customer charge.</p>
     <div class="pick">
@@ -190,7 +360,10 @@ details[open]>summary{margin-bottom:8px}
     <p class="hint" id="billmsg"></p>
     <div id="billout"></div>
   </div>
+  </div>
 
+  <h2 class="steph" id="st3"><span class="n">3</span>Your heat pump <small>how efficient it is at each outdoor temperature</small></h2>
+  <div class="grid">
   <div class="card">
     <h2>Heat pump</h2>
     <label>Model<select id="model"></select></label>
@@ -238,9 +411,12 @@ details[open]>summary{margin-bottom:8px}
       <button class="ghost sm" id="del" type="button" hidden>Delete selected saved model</button>
     </details>
   </div>
+  </div>
 
+  <h2 class="steph" id="st4"><span class="n">4</span>Your backup heat <small>what the heat pump is compared against</small></h2>
+  <div class="grid">
   <div class="card">
-    <h2>Backup heat and house</h2>
+    <h2>Backup heat</h2>
     <label>Backup heat source<select id="fuel">
       <option value="gas">Natural gas boiler or furnace</option><option value="oil">Heating oil burner</option><option value="propane">Propane boiler or furnace</option>
       <option value="wood">Wood stove (cordwood)</option><option value="resist">Electric baseboard</option></select></label>
@@ -265,13 +441,20 @@ details[open]>summary{margin-bottom:8px}
       <div class="inline"><button class="ghost sm" id="useafue" type="button">Use AFUE</button><button class="ghost sm" id="useratio" type="button">Use output ÷ input</button></div>
       <p class="hint">AFUE is the seasonal figure and is the better choice. Output ÷ input is the steady full-fire efficiency, usually a little above or near AFUE for an older non-condensing boiler.</p>
     </details>
+  </div>
+  </div>
+
+  <h2 class="steph" id="st5"><span class="n">5</span>Your house <small>how much heat it needs as the weather changes</small></h2>
+  <div class="grid">
+  <div class="card">
+    <h2>House settings</h2>
     <label>Indoor temperature setpoint (°F)<input id="tin" type="number" step="0.5"></label>
     <div class="row">
       <label>Design load (Btu/h)<input id="dload" type="number" step="100" placeholder="optional"></label>
       <label>At design temp (°F)<input id="dtemp" type="number" step="1"></label>
       <label>Balance point (°F)<input id="tbal" type="number" step="1"></label>
     </div>
-    <p class="hint">With a heat load, the app prices the week in dollars, uses part-load COP, and flags hours the heat pump can't keep up. Fit these from your own data below.</p>
+    <p class="hint">These numbers are your house model. With them, the app prices the week in dollars, uses part-load COP, and flags hours the heat pump can't keep up. Fill these in from your Emporia data or your house's details below, or type them in.</p>
     <p class="sub">People at home</p>
     <div class="row">
       <label>Adults<input id="occA" type="number" min="0" step="1"></label>
@@ -280,34 +463,10 @@ details[open]>summary{margin-bottom:8px}
     </div>
     <p class="hint" id="occmsg">People give off body heat, which lowers what the heating has to supply. Leave at 0 to ignore. After entering people, re-run the Emporia fit or the house estimate so they aren't counted twice.</p>
   </div>
-
-  <div class="card">
-    <h2>Profile</h2>
-    <p class="hint">Everything you enter is kept in this browser. Export a profile file to back it up or move it to your phone; import it on any device.</p>
-    <div class="inline"><button class="ghost" id="exp" type="button">Export profile</button><label class="ghost" style="flex:0 0 auto"><span class="hint">Import profile</span><input id="imp" type="file" accept=".json,application/json"></label></div>
-    <button class="ghost sm" id="reset" type="button">Reset to defaults</button>
-    <details><summary>Photo reader</summary>
-      <label>Read photos and PDFs with<select id="engine"><option value="device">This device (free, private)</option><option value="claude">Claude (more accurate, needs an Anthropic API key)</option></select></label>
-      <label>Anthropic API key<input id="akey" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
-      <p class="hint">On-device reading keeps everything in your browser. Claude reads faded or angled photos much better; the image goes to Anthropic's API under your own key, costing a cent or two per page. The key stays in this browser and is never put in exported profiles.</p>
-    </details>
-    <p class="hint" id="profmsg"></p>
-    <p class="hint" id="installhint"></p>
   </div>
-</div></section>
-
-<style>
-.fit{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:20px}
-@media(max-width:860px){.fit{grid-template-columns:minmax(0,1fr)}}
-.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:4px 14px;font-size:14px}
-.cols label{flex-direction:row;align-items:center;gap:8px;color:var(--ink);font-size:14px}.cols input{width:20px;min-height:20px}
-.res{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px}
-.res div{border:1px solid var(--line);border-radius:12px;padding:10px 12px}.res b{display:block;font:700 22px/1.1 Archivo,sans-serif}
-#fitfig{min-height:280px}
-</style>
-<section class="band v-main" style="padding-top:0"><div class="wrap">
+  <p class="hint" style="margin:14px 0 0;font-size:15px">Get the house model from measured data (best) or from the house's details:</p>
   <div class="card" style="background:transparent;border:1px solid var(--line)">
-    <h2>Fit your house from Emporia data</h2>
+    <h2>Option A: measure it from Emporia data</h2>
     <div class="fit">
       <div style="display:flex;flex-direction:column;gap:12px">
         <p class="hint">Upload an Emporia Vue export (the 1H or 1DAY .csv). The app pulls hourly outdoor temperatures for the same dates, turns heat pump kWh into delivered heat with the COP curve above, adds heat from indoor circuits, and fits heat loss per °F. Days the heat pump was off are skipped. Assumes the boiler did no space heating over the period.</p>
@@ -317,7 +476,7 @@ details[open]>summary{margin-bottom:8px}
           <p class="sub">Circuits whose energy leaves the house (EV, hot tub, outdoor loads)</p><div class="cols" id="excols"></div>
         </div>
         <label>Indoor load as heat (%)<input id="gainpct" type="number" step="5" value="80"></label>
-        <p class="hint">Uses the indoor temperature setpoint from "Backup heat and house".</p>
+        <p class="hint">Uses the indoor setpoint from House settings above.</p>
         <label>Skip days with a low above (°F)<input id="fitcut" type="number" step="1"></label>
         <p class="hint">Days that never got colder than this are left out: the heat pump was likely off or cooling.</p>
         <label>Weather CSV (optional)<input id="wxfile" type="file" accept=".csv,text/csv"></label>
@@ -334,7 +493,7 @@ details[open]>summary{margin-bottom:8px}
     </div>
   </div>
   <div class="card" style="background:transparent;border:1px solid var(--line);margin-top:16px">
-    <h2>Or estimate it from your house's details</h2>
+    <h2>Option B: estimate it from your house's details</h2>
     <div class="fit">
       <div style="display:flex;flex-direction:column;gap:12px">
         <p class="hint">No energy monitor? This adds up heat loss through each part of the house (walls, windows, doors, roof, floor, air leaks), the same method as a Manual J load calculation, using typical insulation and air leakage for the house's era. Measured Emporia data is more accurate; use this as a starting point or a cross-check.</p>
@@ -365,7 +524,7 @@ details[open]>summary{margin-bottom:8px}
           <label>Windows (% of floor area)<input id="hwin" type="number" step="1"></label>
           <label>Indoor heat gains (Btu/h)<input id="hgain" type="number" step="100"></label>
         </div>
-        <p class="hint">Uses the indoor temperature setpoint and design temperature from "Backup heat and house".</p>
+        <p class="hint">Uses the indoor setpoint and design temperature from House settings above.</p>
       </div>
       <div>
         <div class="res" id="estres"></div>
@@ -375,7 +534,37 @@ details[open]>summary{margin-bottom:8px}
       </div>
     </div>
   </div>
+
+  <h2 class="steph" id="st6"><span class="n">6</span>Save and share <small>back up your settings or move them to your phone</small></h2>
+  <div class="grid">
+  <div class="card">
+    <h2>Profile</h2>
+    <p class="hint">Everything you enter is kept in this browser. Export a profile file to back it up or move it to your phone; import it on any device.</p>
+    <div class="inline"><button class="ghost" id="exp" type="button">Export profile</button><label class="ghost" style="flex:0 0 auto"><span class="hint">Import profile</span><input id="imp" type="file" accept=".json,application/json"></label></div>
+    <button class="ghost sm" id="reset" type="button">Reset to defaults</button>
+    <details><summary>Photo reader</summary>
+      <label>Read photos and PDFs with<select id="engine"><option value="device">This device (free, private)</option><option value="claude">Claude (more accurate, needs an Anthropic API key)</option></select></label>
+      <label>Anthropic API key<input id="akey" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
+      <p class="hint">On-device reading keeps everything in your browser. Claude reads faded or angled photos much better; the image goes to Anthropic's API under your own key, costing a cent or two per page. The key stays in this browser and is never put in exported profiles.</p>
+    </details>
+    <p class="hint" id="profmsg"></p>
+    <p class="hint" id="installhint"></p>
+  </div>
+  </div>
+  <p style="margin-top:24px"><a href="#today" class="ghost" style="display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border:1px solid var(--hp);border-radius:8px;text-decoration:none;font-weight:600">See this week's results →</a></p>
 </div></section>
+
+
+<style>
+.fit{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:20px}
+@media(max-width:860px){.fit{grid-template-columns:minmax(0,1fr)}}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:4px 14px;font-size:14px}
+.cols label{flex-direction:row;align-items:center;gap:8px;color:var(--ink);font-size:14px}.cols input{width:20px;min-height:20px}
+.res{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px}
+.res div{border:1px solid var(--line);border-radius:12px;padding:10px 12px}.res b{display:block;font:700 22px/1.1 Archivo,sans-serif}
+#fitfig{min-height:280px}
+</style>
+
 
 <style>
 table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
@@ -384,11 +573,7 @@ th:first-child,td:first-child{text-align:left}th{font-size:13px;color:var(--mut)
 .sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px;margin:14px 0}
 .sum div{border:1px solid var(--line);border-radius:12px;padding:12px 14px}.sum b{display:block;font:700 24px/1.1 Archivo,sans-serif}
 </style>
-<section class="band v-main" style="padding-top:0"><div class="wrap">
-  <h2 style="font-size:26px">Day by day</h2>
-  <div class="sum" id="sum"></div>
-  <div class="scroll"><table class="stack" id="days"><thead><tr><th>Day</th><th>Low / high</th><th>Heat pump hrs</th><th><span class="fS">Gas</span> hrs</th><th>Smart cost</th><th><span class="fS">Gas</span>-only cost</th><th>Rates</th></tr></thead><tbody></tbody></table></div>
-</div></section>
+
 
 <style>
 .btgrid{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:24px;align-items:start}
@@ -422,7 +607,7 @@ th:first-child,td:first-child{text-align:left}th{font-size:13px;color:var(--mut)
 </div></section>
 
 <style>.method{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:24px}.method h3{font-size:18px;margin-bottom:6px}.method p,.method li{font-size:15px;max-width:68ch}</style>
-<section class="band" style="padding-top:0"><div class="wrap method">
+<section class="band v-method" style="padding-top:0"><div class="wrap method">
   <div>
     <h3>How the call is made</h3>
     <p>Cost of delivered heat, per million Btu: gas = $/therm ÷ boiler efficiency × 10; heat pump = $/kWh × 293.07 ÷ COP. The heat pump wins when its COP beats the break-even COP = $/kWh × 29.307 × efficiency ÷ $/therm, using the rates in force on that hour's date.</p>
@@ -439,9 +624,9 @@ th:first-child,td:first-child{text-align:left}th{font-size:13px;color:var(--mut)
   </div>
 </div></section>
 
-<script src="data.js?v=23"></script>
-<script src="reader.js?v=23"></script>
-<script src="app.js?v=23"></script>
-<script src="tips.js?v=23"></script>
+<script src="data.js?v=25"></script>
+<script src="reader.js?v=25"></script>
+<script src="app.js?v=25"></script>
+<script src="tips.js?v=25"></script>
 </body>
 </html>

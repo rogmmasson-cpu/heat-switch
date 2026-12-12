@@ -48,6 +48,7 @@
     [/^adults$/i, 'Grown-ups living in the house. Each gives off about 230 Btu/h of body heat when awake and about 160 asleep, a little like a 60-watt heater.'],
     [/^children$/i, 'Kids living in the house. A child gives off about three-quarters of an adult\'s body heat. Assumed at school 8 AM–3 PM on weekdays.'],
     [/^adults working from home/i, 'Adults who are home during the workday. Others are assumed away 8 AM–5 PM on weekdays, so the house gets less body heat then.'],
+    [/^house settings$/i, 'Your house model: how much heat the house needs as the weather changes. Get it from Emporia data (option A) or the house\'s details (option B).'],
     [/^heated floor area/i, 'Finished, heated floor space above ground, in square feet.']
   ];
   const find = t => { const s = t.replace(/\s+/g, ' ').trim(); if (!s || s.length > 60) return null; for (const [re, tip] of TIPS) if (re.test(s)) return tip; return null; };
