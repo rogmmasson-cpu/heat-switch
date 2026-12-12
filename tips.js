@@ -20,7 +20,7 @@
     [/^design load|heating load at|heat pump load at/i, 'The heat your house needs per hour, in Btu, on a very cold night at the design temperature. Heating equipment is sized from this.'],
     [/^at design temp|^design temp/i, 'A "design" cold temperature: your area is colder than this only about 1% of winter hours. Around 6–10°F in southeastern Massachusetts.'],
     [/^balance point/i, 'The outdoor temperature above which the house needs no heating, because sun, people, lights and appliances keep it warm enough.'],
-    [/^indoor temp/i, 'The temperature you keep the house at. The house model\'s heat loss is figured against this.'],
+    [/^indoor temp/i, 'The temperature you keep the house at. Heat loss, the Emporia fit, the house estimate, weekly costs and the backtest are all figured against this. Use the indoor temperature plan to test setbacks.'],
     [/^indoor load as heat/i, 'Most electricity used indoors (lights, fridge, TV) ends up as heat in the house, which lowers what the heating system has to supply. This is the share counted as heat.'],
     [/^skip days with a low/i, 'Mild days, when the heat pump was probably off or cooling, are left out so they don\'t distort the heat-loss fit.'],
     [/^heat loss$|btu\/h·°f$/i, 'How much heat the house loses per hour for each degree of difference between inside and outside. Lower means a tighter, better-insulated house.'],

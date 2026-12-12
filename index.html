@@ -108,7 +108,7 @@ body[data-view=backtest] .v-main{display:none}body:not([data-view=backtest]) .v-
   <div class="dbars" id="dbars"></div>
   <p class="wknote" id="wknote"></p>
   <h3 style="font-size:20px;margin-top:22px">Indoor temperature plan</h3>
-  <p class="hint" style="margin:6px 0 10px">Prices the same week at a different thermostat setting, using your house's heat loss. The model's indoor temperature is <b id="planbase">—</b> (set in the Emporia fit section). Leave night blank for no setback.</p>
+  <p class="hint" style="margin:6px 0 10px">Prices the same week at a different thermostat setting, using your house's heat loss. The model's indoor setpoint is <b id="planbase">—</b> (set in "Boiler and house" on this page). Leave night blank for no setback.</p>
   <div class="row" style="max-width:640px">
     <label>Daytime (°F)<input id="tday" type="number" step="0.5"></label>
     <label>Night (°F)<input id="tnight" type="number" step="0.5"></label>
@@ -258,6 +258,7 @@ details[open]>summary{margin-bottom:8px}
       <div class="inline"><button class="ghost sm" id="useafue" type="button">Use AFUE</button><button class="ghost sm" id="useratio" type="button">Use output ÷ input</button></div>
       <p class="hint">AFUE is the seasonal figure and is the better choice. Output ÷ input is the steady full-fire efficiency, usually a little above or near AFUE for an older non-condensing boiler.</p>
     </details>
+    <label>Indoor temperature setpoint (°F)<input id="tin" type="number" step="0.5"></label>
     <div class="row">
       <label>Design load (Btu/h)<input id="dload" type="number" step="100" placeholder="optional"></label>
       <label>At design temp (°F)<input id="dtemp" type="number" step="1"></label>
@@ -308,10 +309,8 @@ details[open]>summary{margin-bottom:8px}
           <p class="sub">Heat pump circuits</p><div class="cols" id="hpcols"></div>
           <p class="sub">Circuits whose energy leaves the house (EV, hot tub, outdoor loads)</p><div class="cols" id="excols"></div>
         </div>
-        <div class="row">
-          <label>Indoor temp (°F)<input id="tin" type="number" step="0.5"></label>
-          <label>Indoor load as heat (%)<input id="gainpct" type="number" step="5" value="80"></label>
-        </div>
+        <label>Indoor load as heat (%)<input id="gainpct" type="number" step="5" value="80"></label>
+        <p class="hint">Uses the indoor temperature setpoint from "Boiler and house".</p>
         <label>Skip days with a low above (°F)<input id="fitcut" type="number" step="1"></label>
         <p class="hint">Days that never got colder than this are left out: the heat pump was likely off or cooling.</p>
         <label>Weather CSV (optional)<input id="wxfile" type="file" accept=".csv,text/csv"></label>
@@ -359,7 +358,7 @@ details[open]>summary{margin-bottom:8px}
           <label>Windows (% of floor area)<input id="hwin" type="number" step="1"></label>
           <label>Indoor heat gains (Btu/h)<input id="hgain" type="number" step="100"></label>
         </div>
-        <p class="hint">Uses the indoor temperature from the Emporia section and the design temperature from "Boiler and house".</p>
+        <p class="hint">Uses the indoor temperature setpoint and design temperature from "Boiler and house".</p>
       </div>
       <div>
         <div class="res" id="estres"></div>
@@ -433,9 +432,9 @@ th:first-child,td:first-child{text-align:left}th{font-size:13px;color:var(--mut)
   </div>
 </div></section>
 
-<script src="data.js?v=21"></script>
-<script src="reader.js?v=21"></script>
-<script src="app.js?v=21"></script>
-<script src="tips.js?v=21"></script>
+<script src="data.js?v=22"></script>
+<script src="reader.js?v=22"></script>
+<script src="app.js?v=22"></script>
+<script src="tips.js?v=22"></script>
 </body>
 </html>
